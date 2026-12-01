@@ -3,279 +3,889 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="theme-color" content="#0f172a">
+  <title>Chống Trộm 3D</title>
+  <meta name="theme-color" content="#08090c">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Giám Sát Chống Trộm IoT</title>
-  
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230284c7'/><text x='50' y='68' font-size='55' text-anchor='middle' fill='white'>🛡️</text></svg>">
-  <link rel="manifest" href="data:application/manifest+json,{
-    %22name%22:%22Hệ Thống Chống Trộm IoT%22,
-    %22short_name%22:%22Chống Trộm%22,
-    %22start_url%22:%22.%22,
-    %22display%22:%22standalone%22,
-    %22background_color%22:%22%230f172a%22,
-    %22theme_color%22:%22%230284c7%22
-  }">
-
+  <meta name="apple-mobile-web-app-title" content="Chống Trộm 3D">
+  <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Giam%20Sat%20Chong%20Trom%203D%22%2C%22short_name%22%3A%22Chong%20Trom%203D%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%2308090c%22%2C%22theme_color%22%3A%22%2308090c%22%7D">
+  <link id="favIcon" rel="icon" type="image/png" sizes="192x192" href="">
+  <link id="appleIcon" rel="apple-touch-icon" sizes="192x192" href="">
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
-
   <style>
-    :root {
-      --bg: #0f172a; --card: #1e293b; --text: #f8fafc;
-      --muted: #94a3b8; --danger: #ef4444; --success: #22c55e;
-    }
-    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
     body {
-      margin: 0; padding: 16px; background: var(--bg); color: var(--text);
-      display: flex; flex-direction: column; align-items: center; min-height: 100vh;
+      background: #08090c; color: #e2e8f0;
+      font-family: 'Segoe UI', Roboto, Helvetica, sans-serif;
+      min-height: 100vh; overflow-x: hidden;
     }
-    .container { width: 100%; max-width: 440px; }
-    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-    .header h1 { font-size: 1.15rem; margin: 0; }
-    .header-actions { display: flex; gap: 8px; align-items: center; }
-    .badge { padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; background: #334155; color: var(--muted); }
-    .badge.online { background: rgba(34, 197, 94, 0.2); color: var(--success); }
-    .badge.alarm { background: rgba(239, 68, 68, 0.25); color: var(--danger); animation: pulse 1s infinite; }
-    .btn-logout { background: #334155; color: var(--muted); padding: 4px 8px; font-size: 0.75rem; border-radius: 8px; }
-
-    /* Khung LCD 1602 khóa cứng 2 dòng */
+    .top-header {
+      background: linear-gradient(90deg, #0d0f14 0%, #161922 50%, #0d0f14 100%);
+      border-bottom: 1px solid #262936; padding: 10px 20px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .brand-title {
+      font-size: 1.15rem; font-weight: 900; letter-spacing: 2px; color: #ffffff;
+      text-transform: uppercase; display: flex; align-items: center; gap: 10px;
+    }
+    .brand-tag {
+      background: #ffffff; color: #000000; font-size: 0.7rem; padding: 2px 7px;
+      border-radius: 3px; font-weight: 900; letter-spacing: 1px;
+    }
+    .conn-bar { display: flex; align-items: center; gap: 12px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.5px; flex-wrap: wrap; }
+    .main-layout {
+      display: grid; grid-template-columns: 470px 1fr; gap: 16px;
+      padding: 16px; max-width: 1600px; margin: 0 auto;
+    }
+    @media (max-width: 1080px) { .main-layout { grid-template-columns: 1fr; } }
+    .panel-card {
+      background: #101218; border: 1px solid #232733; border-radius: 10px;
+      padding: 14px; margin-bottom: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+    }
+    .sec-title {
+      font-size: 0.76rem; font-weight: 800; text-transform: uppercase;
+      letter-spacing: 1.5px; color: #8b93a6; margin-bottom: 10px;
+      border-left: 3px solid #ffffff; padding-left: 8px;
+    }
     .lcd-bezel {
-      background: #020617; padding: 14px; border-radius: 14px;
-      border: 2px solid #334155; margin-bottom: 18px; box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+      background: #181b24; border: 3px solid #2d3242; border-radius: 8px;
+      padding: 10px 14px; box-shadow: inset 0 0 12px #000;
     }
     .lcd-screen {
-      background: #1d4ed8; border-radius: 8px; padding: 10px 14px;
-      box-shadow: inset 0 0 12px rgba(0,0,0,0.6); transition: background 0.3s;
+      background: #d4d8df; color: #0b0d12;
+      font-family: Consolas, 'Courier New', monospace;
+      font-size: 1.25rem; font-weight: 900; letter-spacing: 2px;
+      padding: 8px 12px; border-radius: 4px; white-space: pre;
+      line-height: 1.4; min-height: 70px; overflow: hidden;
+      transition: 0.2s;
     }
-    .lcd-screen.danger-mode { background: #b91c1c; }
-    .lcd-row {
-      font-family: 'Courier New', Courier, monospace; font-size: 1.15rem; font-weight: 700;
-      letter-spacing: 2px; color: #ffffff; text-shadow: 0 0 4px rgba(255,255,255,0.5);
-      height: 28px; line-height: 28px; white-space: pre; overflow: hidden;
+    .lcd-screen.al-yellow { background: #fbbf24; color: #1c1002; box-shadow: 0 0 18px rgba(251,191,36,0.5); }
+    .lcd-screen.al-red { background: #ef4444; color: #ffffff; animation: pulseRed 0.5s infinite alternate; }
+    @keyframes pulseRed { from { box-shadow: 0 0 8px #ef4444; } to { box-shadow: 0 0 28px #ff0000; } }
+    .switch-row {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #0b0c10; border: 1px solid #1e222d; border-radius: 8px;
+      padding: 10px 12px; margin-bottom: 8px;
     }
+    .sw-label { font-weight: 700; font-size: 0.88rem; color: #e2e8f0; }
+    .sw-sub { font-size: 0.74rem; color: #71798c; display: block; margin-top: 2px; }
+    .sw-group { display: flex; background: #050608; border: 1px solid #2c3140; border-radius: 6px; overflow: hidden; }
+    .sw-btn {
+      border: none; padding: 8px 14px; font-size: 0.78rem; font-weight: 800;
+      letter-spacing: 0.8px; cursor: pointer; transition: all 0.15s ease;
+      background: #12151e; color: #646c7f; text-transform: uppercase;
+    }
+    .sw-btn:hover { color: #cbd5e1; background: #191d28; }
+    .sw-btn.active-on { background: #ffffff; color: #050608; box-shadow: 0 0 14px rgba(255,255,255,0.45); }
+    .sw-btn.active-off { background: #282d3c; color: #f8fafc; border: 1px solid #525b73; }
+    .btn-standby {
+      width: 100%; padding: 10px; margin-top: 4px;
+      background: #181c26; color: #f8fafc; border: 1px solid #4a5268;
+      border-radius: 6px; font-weight: 800; font-size: 0.8rem;
+      letter-spacing: 1px; cursor: pointer; text-transform: uppercase; transition: 0.15s;
+    }
+    .btn-standby:hover { background: #ffffff; color: #000000; }
+    .timeline-box { max-height: 195px; overflow-y: auto; padding-right: 4px; }
+    .tl-item {
+      padding: 8px 11px; border-radius: 6px; margin-bottom: 7px;
+      border-left: 4px solid #64748b; background: #141720; font-size: 0.82rem;
+    }
+    .tl-yellow {
+      border-left: 5px solid #fbbf24;
+      background: linear-gradient(90deg, rgba(251,191,36,0.25), rgba(20,23,32,0.95));
+      color: #fde68a; font-weight: 700;
+    }
+    .tl-red {
+      border-left: 5px solid #ef4444;
+      background: linear-gradient(90deg, rgba(239,68,68,0.35), rgba(20,23,32,0.95));
+      color: #fecaca; font-weight: 800; animation: pulseRed 0.7s infinite alternate;
+    }
+    .lobby-container {
+      position: relative; background: #07090e; border: 1px solid #262b38;
+      border-radius: 12px; overflow: hidden; display: flex; flex-direction: column;
+      min-height: 540px; box-shadow: 0 12px 36px rgba(0,0,0,0.8);
+    }
+    #lobbyCanvas { width: 100%; height: 100%; flex: 1; display: block; cursor: grab; touch-action: none; }
+    #lobbyCanvas:active { cursor: grabbing; }
+    .hud-top-left { position: absolute; top: 14px; left: 16px; pointer-events: none; }
+    .hud-mode-pill {
+      display: inline-block; background: rgba(255,255,255,0.92); color: #050608;
+      font-weight: 900; font-size: 0.82rem; padding: 5px 12px; border-radius: 4px;
+      letter-spacing: 1.5px; text-transform: uppercase;
+    }
+    .hud-alert-banner {
+      margin-top: 8px; padding: 7px 14px; border-radius: 4px;
+      font-weight: 900; font-size: 0.92rem; letter-spacing: 1px;
+      background: rgba(16,18,24,0.85); border-left: 4px solid #ffffff; color: #f8fafc;
+    }
+    .hud-alert-banner.ban-yellow {
+      background: rgba(245,158,11,0.92); color: #000; border-left-color: #fff;
+      box-shadow: 0 0 20px rgba(245,158,11,0.6);
+    }
+    .hud-alert-banner.ban-red {
+      background: rgba(239,68,68,0.95); color: #fff; border-left-color: #fff;
+      box-shadow: 0 0 25px rgba(239,68,68,0.85); animation: pulseRed 0.5s infinite alternate;
+    }
+    .hud-top-right { position: absolute; top: 14px; right: 16px; display: flex; gap: 6px; flex-wrap: wrap; }
+    .hud-btn {
+      background: rgba(15,18,26,0.85); color: #cbd5e1; border: 1px solid #3b4254;
+      padding: 5px 10px; border-radius: 4px; font-size: 0.72rem; font-weight: 800;
+      cursor: pointer; text-transform: uppercase;
+    }
+    .hud-btn.active { background: #ffffff; color: #000000; border-color: #ffffff; }
+    .hud-bottom-bar {
+      position: absolute; bottom: 12px; left: 16px; right: 16px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;
+      background: rgba(10,12,18,0.82); border: 1px solid #252a38;
+      padding: 8px 14px; border-radius: 8px; font-size: 0.78rem; pointer-events: none;
+    }
+    .sensor-tag { font-weight: 800; padding: 3px 9px; border-radius: 4px; background: #1b1f2a; color: #94a3b8; }
+    .sensor-tag.tag-yellow { background: #fbbf24; color: #000; }
+    .sensor-tag.tag-red { background: #ef4444; color: #fff; }
 
-    .card { background: var(--card); border-radius: 14px; padding: 16px; margin-bottom: 14px; border: 1px solid #334155; }
-    .card-title { font-size: 0.85rem; color: var(--muted); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    button {
-      border: none; border-radius: 10px; padding: 14px 10px; font-size: 0.95rem;
-      font-weight: 600; color: white; cursor: pointer; transition: transform 0.1s;
+    /* Hộp thoại đăng nhập Monochrome (bảo mật User/Pass không lộ trên GitHub) */
+    .auth-backdrop {
+      position: fixed; inset: 0; background: rgba(5, 6, 8, 0.92);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 99;
     }
-    button:active { transform: scale(0.97); }
-    .btn-arm { background: #0284c7; }
-    .btn-disarm { background: #16a34a; }
-    .btn-shock { background: #dc2626; }
-    .btn-reset { background: #475569; }
-    .log-box { font-family: monospace; font-size: 0.8rem; color: var(--muted); max-height: 120px; overflow-y: auto; line-height: 1.5; }
-
-    /* Hộp thoại đăng nhập cục bộ */
-    .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.92);
-      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    .auth-box {
+      background: #101218; border: 1px solid #333a4d; border-radius: 10px;
+      padding: 20px; width: 100%; max-width: 360px; box-shadow: 0 12px 40px rgba(0,0,0,0.85);
     }
-    .modal-box {
-      background: var(--card); border: 1px solid #334155; border-radius: 16px;
-      padding: 20px; width: 100%; max-width: 360px;
+    .auth-box h2 { font-size: 1rem; font-weight: 900; letter-spacing: 1px; color: #fff; margin-bottom: 6px; text-transform: uppercase; }
+    .auth-box p { font-size: 0.78rem; color: #8b93a6; margin-bottom: 14px; line-height: 1.4; }
+    .auth-field { margin-bottom: 10px; }
+    .auth-field label { display: block; font-size: 0.72rem; font-weight: 700; color: #94a3b8; margin-bottom: 4px; text-transform: uppercase; }
+    .auth-field input {
+      width: 100%; padding: 9px 11px; border-radius: 6px; border: 1px solid #2d3446;
+      background: #08090c; color: #ffffff; font-size: 0.9rem; outline: none; user-select: text;
     }
-    .modal-box h2 { margin: 0 0 8px 0; font-size: 1.1rem; }
-    .modal-box p { margin: 0 0 16px 0; font-size: 0.85rem; color: var(--muted); }
-    .input-group { margin-bottom: 12px; }
-    .input-group label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
-    .input-group input {
-      width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569;
-      background: #0f172a; color: white; font-size: 0.95rem; outline: none;
+    .auth-field input:focus { border-color: #ffffff; }
+    .auth-err { color: #ef4444; font-size: 0.76rem; font-weight: 700; margin-bottom: 8px; min-height: 16px; }
+    .auth-btn {
+      width: 100%; padding: 10px; background: #ffffff; color: #050608; border: none;
+      border-radius: 6px; font-weight: 900; font-size: 0.82rem; letter-spacing: 1px;
+      text-transform: uppercase; cursor: pointer;
     }
-    .btn-login { width: 100%; background: #0284c7; margin-top: 6px; }
     .hidden { display: none !important; }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
   </style>
 </head>
 <body>
-  <!-- Khung đăng nhập chỉ hiện khi thiết bị chưa lưu tài khoản -->
-  <div id="login-modal" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <h2>🔐 Xác Thực Thiết Bị</h2>
-      <p>Nhập tài khoản MQTT Broker của bạn. Thông tin chỉ lưu nội bộ trên trình duyệt thiết bị này.</p>
-      <div class="input-group">
-        <label>Username</label>
-        <input type="text" id="inp-user" placeholder="Nhập Username" autocomplete="username">
+
+<div id="authModal" class="auth-backdrop hidden">
+  <div class="auth-box">
+    <h2>Xác Thực MQTT Cloud</h2>
+    <p>Tài khoản chỉ lưu nội bộ trên thiết bị này, hoàn toàn không công khai trên mã nguồn GitHub.</p>
+    <div class="auth-field">
+      <label>Username</label>
+      <input type="text" id="inpUser" placeholder="Nhập Username EMQX" autocomplete="username">
+    </div>
+    <div class="auth-field">
+      <label>Password</label>
+      <input type="password" id="inpPass" placeholder="Nhập Password EMQX" autocomplete="current-password">
+    </div>
+    <div id="authErr" class="auth-err"></div>
+    <button class="auth-btn" onclick="submitAuth()">Lưu &amp; Kết Nối Hệ Thống</button>
+  </div>
+</div>
+
+<div class="top-header">
+  <div class="brand-title">
+    <span class="brand-tag">EDGE + 3D TWIN</span>
+    HỆ THỐNG GIÁM SÁT CHỐNG TRỘM ĐỘT NHẬP
+  </div>
+  <div class="conn-bar">
+    <span id="stmBadge" style="color:#cbd5e1;">STM32: ĐANG ĐỒNG BỘ...</span>
+    <span id="wsBadge" style="color:#fbbf24;">MQTT CLOUD: CHỜ ĐĂNG NHẬP</span>
+    <button class="hud-btn" onclick="logoutMqtt()">ĐỔI TK</button>
+  </div>
+</div>
+
+<div class="main-layout">
+  <div>
+    <div class="panel-card">
+      <div class="sec-title">Màn Hình Hiển Thị Tại Biên (LCD 1602)</div>
+      <div class="lcd-bezel">
+        <div id="virtualLcd" class="lcd-screen">Che do: CO NHA  
+Trang thai: CHO </div>
       </div>
-      <div class="input-group">
-        <label>Password</label>
-        <input type="password" id="inp-pass" placeholder="Nhập Password" autocomplete="current-password">
+    </div>
+
+    <div class="panel-card">
+      <div class="sec-title">Bảng Công Tắc Điều Khiển (Tactical Monochrome)</div>
+
+      <div class="switch-row">
+        <div>
+          <span class="sw-label">CHẾ ĐỘ HỆ THỐNG</span>
+          <span id="subMode" class="sw-sub">Đang ở chế độ: CÓ NHÀ (Cảm biến từ OFF)</span>
+        </div>
+        <div class="sw-group">
+          <button id="btnHome" class="sw-btn active-on" onclick="sendCmd('CMD:HOME')">CÓ NHÀ</button>
+          <button id="btnAway" class="sw-btn" onclick="sendCmd('CMD:AWAY')">VẮNG NHÀ</button>
+        </div>
       </div>
-      <button class="btn-login" onclick="saveAndConnect()">Lưu & Kết Nối</button>
+
+      <div class="switch-row">
+        <div>
+          <span class="sw-label">RELAY 1 (CHỐT CHẶN CỬA)</span>
+          <span id="subR1" class="sw-sub">Trạng thái: ĐANG MỞ (OFF)</span>
+        </div>
+        <div class="sw-group">
+          <button id="btnR1On" class="sw-btn" onclick="sendCmd('RLY:1,1')">ON</button>
+          <button id="btnR1Off" class="sw-btn active-off" onclick="sendCmd('RLY:1,0')">OFF</button>
+        </div>
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <span class="sw-label">RELAY 2 (MẠCH KÍCH ĐIỆN)</span>
+          <span id="subR2" class="sw-sub">Trạng thái: ĐANG NGẮT (OFF)</span>
+        </div>
+        <div class="sw-group">
+          <button id="btnR2On" class="sw-btn" onclick="sendCmd('RLY:2,1')">ON</button>
+          <button id="btnR2Off" class="sw-btn active-off" onclick="sendCmd('RLY:2,0')">OFF</button>
+        </div>
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <span class="sw-label">CÒI BÁO ĐỘNG (BUZZER 8550)</span>
+          <span id="subBuz" class="sw-sub">Trạng thái: ĐANG TẮT (OFF)</span>
+        </div>
+        <div class="sw-group">
+          <button id="btnBuz1" class="sw-btn" onclick="sendCmd('BUZ:1')">NHỊP</button>
+          <button id="btnBuz2" class="sw-btn" onclick="sendCmd('BUZ:2')">LIÊN TỤC</button>
+          <button id="btnBuz0" class="sw-btn active-off" onclick="sendCmd('BUZ:0')">OFF</button>
+        </div>
+      </div>
+
+      <button class="btn-standby" onclick="sendCmd('CMD:RESET')">
+        TẮT CẢNH BÁO &amp; ĐƯA VỀ TRẠNG THÁI CHỜ (RESET)
+      </button>
+    </div>
+
+    <div class="panel-card">
+      <div class="sec-title">Biểu Đồ Biến Động Cảm Biến 2 (GY-521 MPU6050)</div>
+      <canvas id="vibCanvas" width="430" height="125" style="width:100%; height:125px; background:#07080c; border-radius:6px; border:1px solid #1f2430;"></canvas>
+    </div>
+
+    <div class="panel-card" style="margin-bottom:0;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <div class="sec-title" style="margin-bottom:0;">Nhật Ký Sự Kiện (Vàng: Chạm/Phá • Đỏ: Đột Nhập)</div>
+        <button class="hud-btn" onclick="document.getElementById('timelineList').innerHTML=''">XÓA</button>
+      </div>
+      <div id="timelineList" class="timeline-box"></div>
     </div>
   </div>
 
-  <div class="container">
-    <div class="header">
-      <h1>🛡️ An Ninh Thông Minh</h1>
-      <div class="header-actions">
-        <span id="conn-status" class="badge">Chờ đăng nhập</span>
-        <button class="btn-logout" onclick="logout()" title="Đổi tài khoản">Đổi TK</button>
-      </div>
+  <div class="lobby-container">
+    <canvas id="lobbyCanvas"></canvas>
+
+    <div class="hud-top-left">
+      <div id="hudMode" class="hud-mode-pill">CHẾ ĐỘ: CÓ NHÀ</div>
+      <div id="hudAlert" class="hud-alert-banner">TRẠNG THÁI: SẢNH CHỜ AN TOÀN</div>
     </div>
 
-    <div class="lcd-bezel">
-      <div id="lcd-box" class="lcd-screen">
-        <div id="lcd-line1" class="lcd-row">CHUA KET NOI    </div>
-        <div id="lcd-line2" class="lcd-row">VUI LONG DANG NHAP</div>
-      </div>
+    <div class="hud-top-right">
+      <button id="simAuto" class="hud-btn active" onclick="setSimMode(-1)">THEO MẠCH THẬT</button>
+      <button id="sim0" class="hud-btn" onclick="setSimMode(0)">1. ĐỨNG CỬA</button>
+      <button id="sim1" class="hud-btn" onclick="setSimMode(1)">2. CHẠM CỬA</button>
+      <button id="sim2" class="hud-btn" onclick="setSimMode(2)">3. PHÁ CỬA (5S)</button>
+      <button id="sim3" class="hud-btn" onclick="setSimMode(3)">4. MỞ CỬA &amp; GIẬT ĐIỆN</button>
     </div>
 
-    <div class="card">
-      <div class="card-title">Chế độ bảo vệ</div>
-      <div class="grid-2">
-        <button class="btn-arm" onclick="sendCmd('ARM')">🔒 Bật Vắng Nhà</button>
-        <button class="btn-disarm" onclick="sendCmd('DISARM')">🔓 Tắt Báo Động</button>
+    <div class="hud-bottom-bar">
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <span id="tagPir" class="sensor-tag">CẢM BIẾN 1 (HIỆN DIỆN): VẮNG</span>
+        <span id="tagVib" class="sensor-tag">CẢM BIẾN 2 (TÁC ĐỘNG): 1.00 G</span>
+        <span id="tagDoor" class="sensor-tag">CẢM BIẾN 3 (TỪ TRƯỜNG): OFF</span>
       </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Can thiệp khẩn cấp</div>
-      <div class="grid-2">
-        <button class="btn-shock" onclick="sendCmd('HIGH_ON')">⚡ Kích Hoạt Relay</button>
-        <button class="btn-reset" onclick="sendCmd('RESET')">🔄 Đặt Lại Hệ Thống</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Nhật ký thời gian thực</div>
-      <div id="log" class="log-box"></div>
+      <span style="color:#64748b; font-weight:700;">KÉO / VUỐT ĐỂ XOAY CAMERA 3D</span>
     </div>
   </div>
+</div>
 
-  <script>
-    const BROKER_URL  = 'wss://n1241a16.ala.asia-southeast1.emqxsl.com:8084/mqtt';
-    const TOPIC_STATE = 'chongtrom/state';
-    const TOPIC_CMD   = 'chongtrom/cmd';
+<script>
+  const MQTT_WSS_URL = 'wss://n1241a16.ala.asia-southeast1.emqxsl.com:8084/mqtt';
+  const TOPIC_STATE  = 'chongtrom/state';
+  const TOPIC_CMD    = 'chongtrom/cmd';
 
-    let client = null;
-    const statusEl = document.getElementById('conn-status');
-    const lcdBox   = document.getElementById('lcd-box');
-    const line1El  = document.getElementById('lcd-line1');
-    const line2El  = document.getElementById('lcd-line2');
-    const logEl    = document.getElementById('log');
-    const modalEl  = document.getElementById('login-modal');
+  let mqttClient = null;
+  let audioCtx = null, sirenOsc = null, sirenGain = null, sirenTimer = null, isSirenPlaying = false;
+  let lastSeenEvtId = 0;
+  let vibHistory = Array(24).fill(1.0);
+  let st = { mode: 0, alert: 0, pir: 0, door: 0, r1: 0, r2: 0, buz: 0, vib: 100 };
+  let simOverride = -1;
 
-    function addLog(text) {
-      const time = new Date().toLocaleTimeString('vi-VN');
-      logEl.innerHTML = `[${time}] ${text}<br>` + logEl.innerHTML;
+  function initAudio() {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch(e) {}
+  }
+  window.addEventListener('click', initAudio);
+  window.addEventListener('touchstart', initAudio, { passive: true });
+
+  function startWebAlarm() {
+    initAudio();
+    if (isSirenPlaying || !audioCtx) return;
+    isSirenPlaying = true;
+    sirenOsc = audioCtx.createOscillator();
+    sirenGain = audioCtx.createGain();
+    sirenOsc.type = 'sawtooth';
+    sirenGain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+    let highTone = false;
+    sirenOsc.frequency.setValueAtTime(620, audioCtx.currentTime);
+    sirenTimer = setInterval(function() {
+      if (!audioCtx || !isSirenPlaying) return;
+      sirenOsc.frequency.exponentialRampToValueAtTime(highTone ? 620 : 1280, audioCtx.currentTime + 0.32);
+      highTone = !highTone;
+    }, 360);
+    sirenOsc.connect(sirenGain);
+    sirenGain.connect(audioCtx.destination);
+    sirenOsc.start();
+  }
+
+  function stopWebAlarm() {
+    if (!isSirenPlaying) return;
+    isSirenPlaying = false;
+    clearInterval(sirenTimer);
+    if (sirenOsc) { try { sirenOsc.stop(); sirenOsc.disconnect(); } catch(e) {} sirenOsc = null; }
+  }
+
+  function drawVibChart() {
+    let c = document.getElementById('vibCanvas');
+    if (!c) return;
+    let ctx = c.getContext('2d');
+    let w = c.width, h = c.height;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.strokeStyle = '#1b1f2b';
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      let y = (h / 4) * i;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
     }
 
-    function updateLCD(rawText) {
-      const clean = rawText.replace(/\r/g, '');
-      let l1 = '', l2 = '';
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.4)';
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(0, h * 0.42); ctx.lineTo(w, h * 0.42); ctx.stroke();
+    ctx.setLineDash([]);
 
-      if (clean.includes('\n')) {
-        const parts = clean.split('\n');
-        l1 = parts[0] || '';
-        l2 = parts[1] || '';
-      } else if (clean.length > 16) {
-        l1 = clean.substring(0, 16);
-        l2 = clean.substring(16, 32);
-      } else {
-        const upper = clean.toUpperCase();
-        if (upper.includes('HIGH ON') || upper.includes('ALARM')) {
-          l1 = '!! CANH BAO !!';
-          l2 = clean;
-        } else {
-          l1 = clean;
-          l2 = ' ';
-        }
-      }
+    ctx.strokeStyle = (st.alert >= 3) ? '#ef4444' : ((st.alert >= 1) ? '#fbbf24' : '#ffffff');
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    for (let i = 0; i < vibHistory.length; i++) {
+      let x = (i / (vibHistory.length - 1)) * (w - 16) + 8;
+      let norm = (vibHistory[i] - 0.9) / (3.3 - 0.9);
+      if (norm < 0) norm = 0; if (norm > 1) norm = 1;
+      let y = h - 10 - norm * (h - 22);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
 
-      line1El.textContent = l1.padEnd(16, ' ').substring(0, 16);
-      line2El.textContent = l2.padEnd(16, ' ').substring(0, 16);
+  function setSwitchPair(idOn, idOff, isOn) {
+    document.getElementById(idOn).className  = isOn ? 'sw-btn active-on' : 'sw-btn';
+    document.getElementById(idOff).className = isOn ? 'sw-btn' : 'sw-btn active-off';
+  }
 
-      const fullUpper = (l1 + ' ' + l2).toUpperCase();
-      if (fullUpper.includes('HIGH ON') || fullUpper.includes('ALARM') || fullUpper.includes('CANH BAO')) {
-        lcdBox.classList.add('danger-mode');
-        statusEl.className = 'badge alarm';
-        statusEl.textContent = 'BÁO ĐỘNG ĐỎ';
-      } else {
-        lcdBox.classList.remove('danger-mode');
-        statusEl.className = 'badge online';
-        statusEl.textContent = 'Đã kết nối';
-      }
+  function parseRawState(raw) {
+    let p = raw.split('~');
+    if (p.length < 16) return;
+
+    let stm = parseInt(p[0]);
+    st.mode  = parseInt(p[1]);
+    st.alert = parseInt(p[2]);
+    st.pir   = parseInt(p[3]);
+    st.door  = parseInt(p[4]);
+    st.r1    = parseInt(p[5]);
+    st.r2    = parseInt(p[6]);
+    st.buz   = parseInt(p[7]);
+    st.vib   = parseInt(p[8]);
+
+    // Khóa cứng luôn hiển thị đủ 2 dòng 16 ký tự trên LCD
+    let l1 = (p[9] || ' ').padEnd(16, ' ').substring(0, 16);
+    let l2 = (p[10] || ' ').padEnd(16, ' ').substring(0, 16);
+    let evId = parseInt(p[11]), evTag = p[12], evTime = p[13], evText = p[14];
+
+    document.getElementById('stmBadge').innerText = stm ? 'STM32: ONLINE (UART OK)' : 'STM32: CHẾ ĐỘ MÔ PHỎNG';
+
+    let lcd = document.getElementById('virtualLcd');
+    lcd.textContent = l1 + '\n' + l2;
+    lcd.className = 'lcd-screen' + (st.alert === 3 ? ' al-red' : (st.alert >= 1 ? ' al-yellow' : ''));
+
+    if (st.alert >= 3) startWebAlarm();
+    else if (st.alert === 0) stopWebAlarm();
+
+    document.getElementById('btnHome').className = (st.mode === 0) ? 'sw-btn active-on' : 'sw-btn';
+    document.getElementById('btnAway').className = (st.mode === 1) ? 'sw-btn active-on' : 'sw-btn';
+    document.getElementById('subMode').innerText = st.mode ? 'Đang ở chế độ: VẮNG NHÀ (Giám sát toàn diện)' : 'Đang ở chế độ: CÓ NHÀ (Cảm biến từ trường OFF)';
+
+    setSwitchPair('btnR1On', 'btnR1Off', st.r1 === 1);
+    document.getElementById('subR1').innerText = st.r1 ? 'Trạng thái: ĐANG CHỐT KHÓA CỬA (ON)' : 'Trạng thái: ĐANG MỞ (OFF)';
+
+    setSwitchPair('btnR2On', 'btnR2Off', st.r2 === 1);
+    document.getElementById('subR2').innerText = st.r2 ? 'Trạng thái: ĐANG BẬT KÍCH ĐIỆN! (ON)' : 'Trạng thái: ĐANG NGẮT (OFF)';
+
+    document.getElementById('btnBuz1').className = (st.buz === 1) ? 'sw-btn active-on' : 'sw-btn';
+    document.getElementById('btnBuz2').className = (st.buz === 2) ? 'sw-btn active-on' : 'sw-btn';
+    document.getElementById('btnBuz0').className = (st.buz === 0) ? 'sw-btn active-off' : 'sw-btn';
+    document.getElementById('subBuz').innerText = (st.buz === 2) ? 'Trạng thái: KÊU LIỀN MẠCH LIÊN TỤC (ON)' : ((st.buz === 1) ? 'Trạng thái: KÊU BÁO HIỆU 10S (ON)' : 'Trạng thái: ĐANG TẮT (OFF)');
+
+    let gVal = parseFloat((st.vib / 100.0).toFixed(2));
+    let tPir = document.getElementById('tagPir');
+    tPir.innerText = st.pir ? 'CẢM BIẾN 1 (HIỆN DIỆN): CÓ NGƯỜI TRƯỚC CỬA!' : 'CẢM BIẾN 1 (HIỆN DIỆN): VẮNG';
+    tPir.className = 'sensor-tag' + (st.pir ? ' tag-yellow' : '');
+
+    let tVib = document.getElementById('tagVib');
+    tVib.innerText = 'CẢM BIẾN 2 (TÁC ĐỘNG): ' + gVal.toFixed(2) + ' G';
+    tVib.className = 'sensor-tag' + (st.alert === 1 || st.alert === 2 ? ' tag-yellow' : '');
+
+    let tDoor = document.getElementById('tagDoor');
+    if (st.mode === 0) {
+      tDoor.innerText = 'CẢM BIẾN 3 (TỪ TRƯỜNG): OFF (CÓ NHÀ)';
+      tDoor.className = 'sensor-tag';
+    } else {
+      tDoor.innerText = st.door ? 'CẢM BIẾN 3 (TỪ TRƯỜNG): CỬA BỊ MỞ!' : 'CẢM BIẾN 3 (TỪ TRƯỜNG): CỬA ĐÓNG';
+      tDoor.className = 'sensor-tag' + (st.door ? ' tag-red' : '');
     }
 
-    function connectBroker(username, password) {
-      if (client) client.end(true);
-      statusEl.className = 'badge';
-      statusEl.textContent = 'Đang kết nối...';
+    vibHistory.push(gVal);
+    if (vibHistory.length > 26) vibHistory.shift();
+    drawVibChart();
 
-      client = mqtt.connect(BROKER_URL, {
-        username: username,
-        password: password,
-        clientId: 'WebClient_' + Math.random().toString(16).substr(2, 6),
-        clean: true,
-        reconnectPeriod: 3000
-      });
-
-      client.on('connect', () => {
-        modalEl.classList.add('hidden');
-        statusEl.className = 'badge online';
-        statusEl.textContent = 'Đã kết nối';
-        addLog('Kết nối thành công tới Broker');
-        client.subscribe(TOPIC_STATE);
-      });
-
-      client.on('error', (err) => {
-        statusEl.className = 'badge alarm';
-        statusEl.textContent = 'Sai TK / Lỗi';
-        addLog('Lỗi xác thực: Kiểm tra lại Username/Password');
-        modalEl.classList.remove('hidden');
-      });
-
-      client.on('message', (topic, message) => {
-        if (topic === TOPIC_STATE) {
-          const msgStr = message.toString();
-          updateLCD(msgStr);
-          addLog('STM32: ' + msgStr.replace('\n', ' | '));
-        }
-      });
-
-      client.on('offline', () => {
-        statusEl.className = 'badge';
-        statusEl.textContent = 'Mất kết nối';
-      });
+    if (evId > lastSeenEvtId) {
+      lastSeenEvtId = evId;
+      let cls = 'tl-item';
+      if (evTag === 'AL1' || evTag === 'AL2' || evTag === 'PIR') cls += ' tl-yellow';
+      else if (evTag === 'AL3') cls += ' tl-red';
+      let html = '<div class="' + cls + '"><div style="display:flex;justify-content:space-between;opacity:0.85;"><small>' + evTag + '</small><small>' + evTime + '</small></div><div style="margin-top:2px;">' + evText + '</div></div>';
+      document.getElementById('timelineList').insertAdjacentHTML('afterbegin', html);
     }
+  }
 
-    function saveAndConnect() {
-      const u = document.getElementById('inp-user').value.trim();
-      const p = document.getElementById('inp-pass').value.trim();
-      if (!u || !p) return alert('Vui lòng nhập đủ Username và Password!');
-      localStorage.setItem('mqtt_user', u);
-      localStorage.setItem('mqtt_pass', p);
-      connectBroker(u, p);
+  function setSimMode(m) {
+    simOverride = m;
+    document.getElementById('simAuto').className = (m === -1) ? 'hud-btn active' : 'hud-btn';
+    for (let i = 0; i <= 3; i++) {
+      document.getElementById('sim' + i).className = (m === i) ? 'hud-btn active' : 'hud-btn';
     }
+  }
 
-    function logout() {
-      localStorage.removeItem('mqtt_user');
-      localStorage.removeItem('mqtt_pass');
-      if (client) client.end(true);
-      modalEl.classList.remove('hidden');
-    }
+  // ================= KẾT NỐI MQTT EMQX CLOUD =================
+  function connectMqtt(username, password) {
+    if (mqttClient) { try { mqttClient.end(true); } catch(e) {} }
+    let wsB = document.getElementById('wsBadge');
+    wsB.innerText = 'MQTT CLOUD: ĐANG KẾT NỐI...';
+    wsB.style.color = '#fbbf24';
 
-    function sendCmd(cmd) {
-      if (!client || !client.connected) return alert('Chưa kết nối tới Broker!');
-      client.publish(TOPIC_CMD, cmd);
-      addLog('Gửi lệnh: ' + cmd);
-    }
+    mqttClient = mqtt.connect(MQTT_WSS_URL, {
+      username: username,
+      password: password,
+      clientId: 'Web3D_' + Math.random().toString(16).substr(2, 6),
+      clean: true,
+      reconnectPeriod: 3000
+    });
 
-    // Tự động kiểm tra thông tin đã lưu trên máy khi mở trang
-    window.addEventListener('DOMContentLoaded', () => {
-      const savedUser = localStorage.getItem('mqtt_user');
-      const savedPass = localStorage.getItem('mqtt_pass');
-      if (savedUser && savedPass) {
-        connectBroker(savedUser, savedPass);
-      } else {
-        modalEl.classList.remove('hidden');
+    mqttClient.on('connect', () => {
+      document.getElementById('authModal').classList.add('hidden');
+      document.getElementById('authErr').innerText = '';
+      wsB.innerText = 'MQTT CLOUD: ONLINE';
+      wsB.style.color = '#22c55e';
+      mqttClient.subscribe(TOPIC_STATE);
+    });
+
+    mqttClient.on('message', (topic, message) => {
+      if (topic === TOPIC_STATE) {
+        parseRawState(message.toString());
       }
     });
-  </script>
+
+    mqttClient.on('error', () => {
+      wsB.innerText = 'MQTT: SAI TÀI KHOẢN';
+      wsB.style.color = '#ef4444';
+      document.getElementById('authErr').innerText = 'Không thể đăng nhập! Kiểm tra lại Username/Password.';
+      document.getElementById('authModal').classList.remove('hidden');
+    });
+
+    mqttClient.on('offline', () => {
+      wsB.innerText = 'MQTT CLOUD: MẤT KẾT NỐI';
+      wsB.style.color = '#ef4444';
+    });
+  }
+
+  function submitAuth() {
+    let u = document.getElementById('inpUser').value.trim();
+    let p = document.getElementById('inpPass').value.trim();
+    if (!u || !p) {
+      document.getElementById('authErr').innerText = 'Vui lòng nhập đủ Username và Password!';
+      return;
+    }
+    localStorage.setItem('chongtrom_u', u);
+    localStorage.setItem('chongtrom_p', p);
+    connectMqtt(u, p);
+  }
+
+  function logoutMqtt() {
+    localStorage.removeItem('chongtrom_u');
+    localStorage.removeItem('chongtrom_p');
+    if (mqttClient) { try { mqttClient.end(true); } catch(e) {} }
+    document.getElementById('inpUser').value = '';
+    document.getElementById('inpPass').value = '';
+    document.getElementById('authErr').innerText = '';
+    document.getElementById('authModal').classList.remove('hidden');
+  }
+
+  function sendCmd(c) {
+    initAudio();
+    if (c === 'CMD:RESET' || c === 'BUZ:0') stopWebAlarm();
+    if (!mqttClient || !mqttClient.connected) {
+      document.getElementById('authModal').classList.remove('hidden');
+      return;
+    }
+    mqttClient.publish(TOPIC_CMD, c);
+  }
+
+  // ================= ENGINE SẢNH CHỜ 3D GAME =================
+  const lCanvas = document.getElementById('lobbyCanvas');
+  const lCtx = lCanvas.getContext('2d');
+  let camYaw = -0.38, camPitch = 0.24, isDragging = false, lastMX = 0, lastMY = 0;
+  let doorOpenAngle = 0;
+
+  lCanvas.addEventListener('mousedown', e => { isDragging = true; lastMX = e.clientX; lastMY = e.clientY; });
+  window.addEventListener('mouseup', () => isDragging = false);
+  window.addEventListener('mousemove', e => {
+    if (!isDragging) return;
+    camYaw += (e.clientX - lastMX) * 0.008;
+    camPitch = Math.max(0.05, Math.min(0.65, camPitch + (e.clientY - lastMY) * 0.006));
+    lastMX = e.clientX; lastMY = e.clientY;
+  });
+
+  lCanvas.addEventListener('touchstart', e => {
+    if (e.touches.length === 1) {
+      isDragging = true;
+      lastMX = e.touches[0].clientX;
+      lastMY = e.touches[0].clientY;
+    }
+  }, { passive: true });
+  window.addEventListener('touchend', () => isDragging = false);
+  lCanvas.addEventListener('touchmove', e => {
+    if (!isDragging || e.touches.length !== 1) return;
+    camYaw += (e.touches[0].clientX - lastMX) * 0.01;
+    camPitch = Math.max(0.05, Math.min(0.65, camPitch + (e.touches[0].clientY - lastMY) * 0.008));
+    lastMX = e.touches[0].clientX;
+    lastMY = e.touches[0].clientY;
+  }, { passive: true });
+
+  function project3D(x, y, z, w, h) {
+    let cosY = Math.cos(camYaw), sinY = Math.sin(camYaw);
+    let cosP = Math.cos(camPitch), sinP = Math.sin(camPitch);
+    let x1 = x * cosY - z * sinY;
+    let z1 = x * sinY + z * cosY;
+    let y2 = y * cosP - z1 * sinP;
+    let z2 = y * sinP + z1 * cosP + 420;
+    if (z2 < 50) z2 = 50;
+    let fov = 520;
+    return { x: w * 0.5 + (x1 * fov) / z2, y: h * 0.62 - (y2 * fov) / z2, s: fov / z2, z: z2 };
+  }
+
+  function drawBox3D(cx, cy, cz, dx, dy, dz, colTop, colFront, colSide, strokeCol) {
+    let w = lCanvas.width, h = lCanvas.height;
+    let hx = dx / 2, hy = dy / 2, hz = dz / 2;
+    let v = [
+      project3D(cx - hx, cy - hy, cz - hz, w, h),
+      project3D(cx + hx, cy - hy, cz - hz, w, h),
+      project3D(cx + hx, cy + hy, cz - hz, w, h),
+      project3D(cx - hx, cy + hy, cz - hz, w, h),
+      project3D(cx - hx, cy - hy, cz + hz, w, h),
+      project3D(cx + hx, cy - hy, cz + hz, w, h),
+      project3D(cx + hx, cy + hy, cz + hz, w, h),
+      project3D(cx - hx, cy + hy, cz + hz, w, h)
+    ];
+
+    function fillQuad(i0, i1, i2, i3, fill) {
+      lCtx.fillStyle = fill;
+      lCtx.strokeStyle = strokeCol || 'rgba(0,0,0,0.45)';
+      lCtx.lineWidth = 1;
+      lCtx.beginPath();
+      lCtx.moveTo(v[i0].x, v[i0].y);
+      lCtx.lineTo(v[i1].x, v[i1].y);
+      lCtx.lineTo(v[i2].x, v[i2].y);
+      lCtx.lineTo(v[i3].x, v[i3].y);
+      lCtx.closePath();
+      lCtx.fill();
+      lCtx.stroke();
+    }
+
+    if (camYaw >= 0) fillQuad(0, 4, 7, 3, colSide);
+    else             fillQuad(1, 5, 6, 2, colSide);
+    fillQuad(0, 1, 2, 3, colFront);
+    fillQuad(3, 2, 6, 7, colTop);
+  }
+
+  function renderLobby() {
+    if (lCanvas.clientWidth > 0 && (lCanvas.width !== lCanvas.clientWidth || lCanvas.height !== lCanvas.clientHeight)) {
+      lCanvas.width = lCanvas.clientWidth;
+      lCanvas.height = lCanvas.clientHeight;
+    }
+    let w = lCanvas.width, h = lCanvas.height;
+    let t = Date.now() * 0.001;
+
+    let actState = -1;
+    let isShocking = (st.r2 === 1);
+    let isLocked   = (st.r1 === 1);
+
+    if (simOverride !== -1) {
+      actState = simOverride;
+      if (actState === 2) isLocked = true;
+      if (actState === 3) { isLocked = true; isShocking = true; }
+    } else {
+      if (st.alert >= 3 || (st.mode === 1 && st.door === 1)) { actState = 3; isShocking = true; }
+      else if (st.alert === 2) actState = 2;
+      else if (st.alert === 1) actState = 1;
+      else if (st.pir === 1)   actState = 0;
+    }
+
+    let hMode = document.getElementById('hudMode');
+    hMode.innerText = st.mode ? 'CHẾ ĐỘ: VẮNG NHÀ' : 'CHẾ ĐỘ: CÓ NHÀ';
+    let hAlert = document.getElementById('hudAlert');
+
+    if (actState === 3) {
+      hAlert.innerText = 'BÁO ĐỘNG ĐỎ: CÓ KẺ ĐỘT NHẬP - ĐANG KÍCH ĐIỆN RELAY 2!';
+      hAlert.className = 'hud-alert-banner ban-red';
+    } else if (actState === 2) {
+      hAlert.innerText = 'CẢNH BÁO MỨC 2: CÓ KẺ PHÁ CỬA (>5 GIÂY) - CHỐT RELAY 1 ON!';
+      hAlert.className = 'hud-alert-banner ban-yellow';
+    } else if (actState === 1) {
+      hAlert.innerText = st.mode ? 'CẢNH BÁO MỨC 1: CÓ NGƯỜI CHẠM VÀO CỬA (10 GIÂY)' : 'CẢNH BÁO MỨC 1: CÓ NGƯỜI TRƯỚC CỬA (10 GIÂY)';
+      hAlert.className = 'hud-alert-banner ban-yellow';
+    } else if (actState === 0) {
+      hAlert.innerText = 'PHÁT HIỆN HIỆN DIỆN: CÓ NGƯỜI ĐỨNG TRƯỚC CỬA';
+      hAlert.className = 'hud-alert-banner';
+    } else {
+      hAlert.innerText = 'TRẠNG THÁI: SẢNH CHỜ GIÁM SÁT AN TOÀN';
+      hAlert.className = 'hud-alert-banner';
+    }
+
+    let bgGrad = lCtx.createRadialGradient(w * 0.5, h * 0.4, 30, w * 0.5, h * 0.5, w * 0.7);
+    if (actState === 3) { bgGrad.addColorStop(0, '#300a10'); bgGrad.addColorStop(1, '#06070a'); }
+    else if (actState === 1 || actState === 2) { bgGrad.addColorStop(0, '#291e08'); bgGrad.addColorStop(1, '#06070a'); }
+    else { bgGrad.addColorStop(0, '#161c28'); bgGrad.addColorStop(1, '#06070a'); }
+    lCtx.fillStyle = bgGrad;
+    lCtx.fillRect(0, 0, w, h);
+
+    lCtx.strokeStyle = 'rgba(255,255,255,0.06)';
+    lCtx.lineWidth = 1;
+    for (let g = -220; g <= 220; g += 40) {
+      let p1 = project3D(g, 0, -180, w, h), p2 = project3D(g, 0, 180, w, h);
+      lCtx.beginPath(); lCtx.moveTo(p1.x, p1.y); lCtx.lineTo(p2.x, p2.y); lCtx.stroke();
+      let q1 = project3D(-220, 0, g, w, h), q2 = project3D(220, 0, g, w, h);
+      lCtx.beginPath(); lCtx.moveTo(q1.x, q1.y); lCtx.lineTo(q2.x, q2.y); lCtx.stroke();
+    }
+
+    let ringCol = (actState === 3) ? '#ef4444' : ((actState >= 1) ? '#fbbf24' : '#ffffff');
+    lCtx.strokeStyle = ringCol;
+    lCtx.lineWidth = 2.5;
+    lCtx.beginPath();
+    for (let a = 0; a <= Math.PI * 2 + 0.1; a += 0.15) {
+      let rp = project3D(Math.cos(a) * 115, 0, Math.sin(a) * 115 - 10, w, h);
+      if (a === 0) lCtx.moveTo(rp.x, rp.y); else lCtx.lineTo(rp.x, rp.y);
+    }
+    lCtx.stroke();
+
+    let shakeX = (actState === 2) ? Math.sin(t * 55) * 4.5 : ((actState === 1) ? Math.sin(t * 25) * 1.5 : 0);
+
+    drawBox3D(-95, 95, 50, 70, 190, 16, '#232734', '#161922', '#101218');
+    drawBox3D( 95, 95, 50, 70, 190, 16, '#232734', '#161922', '#101218');
+    drawBox3D(0, 180, 50, 130, 22, 20, '#2e3446', '#1e222e', '#151821');
+    let beaconCol = (actState === 3) ? '#ef4444' : ((actState >= 1) ? '#fbbf24' : '#10b981');
+    drawBox3D(0, 196, 44, 34, 12, 12, beaconCol, beaconCol, beaconCol, '#ffffff');
+
+    let targetAngle = (actState === 3) ? 1.15 : 0.0;
+    doorOpenAngle += (targetAngle - doorOpenAngle) * 0.12;
+    let doorCenterX = -55 + Math.cos(doorOpenAngle) * 55 + shakeX;
+    let doorCenterZ = 48 - Math.sin(doorOpenAngle) * 55;
+    let doorW = Math.max(18, Math.cos(doorOpenAngle) * 110);
+    let doorD = Math.max(10, Math.sin(doorOpenAngle) * 90 + 10);
+    drawBox3D(doorCenterX, 85, doorCenterZ, doorW, 170, doorD, '#473628', '#33251b', '#241a12', '#5c4738');
+
+    if (doorOpenAngle < 0.4) {
+      drawBox3D(35 + shakeX, 82, 40, 10, 10, 10, '#fbbf24', '#d97706', '#b45309');
+    }
+    if (isLocked) {
+      drawBox3D(46 + shakeX, 98, 38, 42, 14, 12, '#ffffff', '#e2e8f0', '#94a3b8', '#000000');
+    }
+
+    if (actState >= 0) {
+      let charX = 0, charY = 0, charZ = -32;
+      let armR_Y = 0, armL_Y = 0, bodyLean = 0;
+
+      if (actState === 0) {
+        charY = Math.abs(Math.sin(t * 3)) * 3;
+        charX = Math.sin(t * 1.5) * 8;
+      } else if (actState === 1) {
+        charZ = -12;
+        armR_Y = 18 + Math.sin(t * 18) * 10;
+      } else if (actState === 2) {
+        charZ = -10;
+        bodyLean = Math.sin(t * 28) * 8;
+        armR_Y = 26 + Math.sin(t * 28) * 22;
+        armL_Y = 20 + Math.cos(t * 28) * 18;
+      } else if (actState === 3) {
+        charZ = 12;
+        charX = (Math.random() - 0.5) * 14;
+        charY = Math.abs(Math.sin(t * 45)) * 10;
+        armR_Y = 38; armL_Y = 38;
+      }
+
+      let shockFlash = (isShocking && actState === 3 && (Math.floor(t * 22) % 2 === 0));
+      let skinF = shockFlash ? '#e0f2fe' : '#3b281e';
+      let skinS = shockFlash ? '#38bdf8' : '#261912';
+      let suitF = shockFlash ? '#ffffff' : '#181a20';
+      let suitS = shockFlash ? '#7dd3fc' : '#0f1115';
+      let stripeF = shockFlash ? '#0284c7' : '#d1d5db';
+
+      drawBox3D(charX - 11, charY + 22, charZ, 13, 44, 14, suitF, suitF, suitS);
+      drawBox3D(charX + 11, charY + 22, charZ, 13, 44, 14, suitF, suitF, suitS);
+      drawBox3D(charX + bodyLean * 0.4, charY + 66, charZ, 38, 46, 20, suitS, suitF, suitS);
+      drawBox3D(charX + bodyLean * 0.4, charY + 68, charZ - 1, 39, 8, 21, stripeF, stripeF, stripeF);
+      drawBox3D(charX + bodyLean * 0.4, charY + 54, charZ - 1, 39, 8, 21, stripeF, stripeF, stripeF);
+      drawBox3D(charX - 26 + bodyLean * 0.4, charY + 64 + armL_Y * 0.6, charZ + armL_Y * 0.4, 12, 38, 12, skinF, suitF, suitS);
+      drawBox3D(charX + 26 + bodyLean * 0.4, charY + 64 + armR_Y * 0.6, charZ + armR_Y * 0.4, 12, 38, 12, skinF, suitF, suitS);
+
+      if (actState === 1 || actState === 2) {
+        drawBox3D(charX + 26, charY + 78 + armR_Y * 0.8, charZ + 18, 5, 36, 5, '#e2e8f0', '#94a3b8', '#475569');
+      }
+
+      let headX = charX + bodyLean * 0.7;
+      let headY = charY + 104;
+      drawBox3D(headX, headY, charZ, 28, 28, 26, skinF, skinF, skinS);
+      drawBox3D(headX, headY + 13, charZ, 30, 10, 28, '#111318', '#090a0d', '#050608');
+
+      let pEyeL = project3D(headX - 6, headY + 2, charZ - 14, w, h);
+      let pEyeR = project3D(headX + 6, headY + 2, charZ - 14, w, h);
+      let pMouth = project3D(headX, headY - 7, charZ - 14, w, h);
+
+      lCtx.fillStyle = (actState === 3) ? '#38bdf8' : '#fbbf24';
+      lCtx.fillRect(pEyeL.x - 3, pEyeL.y - 2, 6, 4);
+      lCtx.fillRect(pEyeR.x - 3, pEyeR.y - 2, 6, 4);
+
+      lCtx.strokeStyle = '#ffffff';
+      lCtx.lineWidth = 2.2;
+      lCtx.beginPath();
+      if (actState === 3) {
+        lCtx.strokeRect(pMouth.x - 6, pMouth.y - 4, 12, 8);
+      } else {
+        lCtx.moveTo(pMouth.x - 8, pMouth.y - 1);
+        lCtx.quadraticCurveTo(pMouth.x, pMouth.y + 6, pMouth.x + 9, pMouth.y - 3);
+        lCtx.stroke();
+      }
+
+      if (actState === 1 || actState === 2) {
+        let hitPt = project3D(20, 88, 36, w, h);
+        lCtx.strokeStyle = '#fbbf24';
+        lCtx.lineWidth = 2;
+        let rad = ((t * 60) % 38) + 6;
+        lCtx.beginPath(); lCtx.arc(hitPt.x, hitPt.y, rad, 0, Math.PI * 2); lCtx.stroke();
+
+        if (actState === 2) {
+          for (let sp = 0; sp < 6; sp++) {
+            let ang = sp * 1.05 + t * 15;
+            lCtx.beginPath();
+            lCtx.moveTo(hitPt.x, hitPt.y);
+            lCtx.lineTo(hitPt.x + Math.cos(ang) * 26, hitPt.y + Math.sin(ang) * 26);
+            lCtx.stroke();
+          }
+        }
+      }
+
+      if (actState === 3 && isShocking) {
+        let coilL = project3D(-55, 130, 45, w, h);
+        let coilR = project3D( 55, 130, 45, w, h);
+        let bodyCenter = project3D(charX, charY + 72, charZ, w, h);
+
+        function drawLightning(pStart, pEnd, col, width) {
+          lCtx.strokeStyle = col;
+          lCtx.lineWidth = width;
+          lCtx.beginPath();
+          lCtx.moveTo(pStart.x, pStart.y);
+          for (let s = 1; s < 6; s++) {
+            let frac = s / 6;
+            lCtx.lineTo(
+              pStart.x + (pEnd.x - pStart.x) * frac + (Math.random() - 0.5) * 34,
+              pStart.y + (pEnd.y - pStart.y) * frac + (Math.random() - 0.5) * 34
+            );
+          }
+          lCtx.lineTo(pEnd.x, pEnd.y);
+          lCtx.stroke();
+        }
+
+        drawLightning(coilL, bodyCenter, '#38bdf8', 4);
+        drawLightning(coilR, bodyCenter, '#ffffff', 2.5);
+        drawLightning(coilL, pMouth, '#ffffff', 2);
+      }
+
+      let tagPos = project3D(headX, headY + 34, charZ, w, h);
+      let tagText = (actState === 3) ? 'KẺ ĐỘT NHẬP (ĐANG BỊ GIẬT ĐIỆN!)' :
+                    (actState === 2) ? 'KẺ PHÁ CỬA (TÁC ĐỘNG >5S)' :
+                    (actState === 1) ? 'ĐỐI TƯỢNG CHẠM / GÕ CỬA' : 'ĐỐI TƯỢNG TRƯỚC CỬA';
+      lCtx.font = 'bold 12px Segoe UI, sans-serif';
+      let tw = lCtx.measureText(tagText).width + 18;
+      lCtx.fillStyle = (actState === 3) ? '#ef4444' : ((actState >= 1) ? '#fbbf24' : '#ffffff');
+      lCtx.fillRect(tagPos.x - tw / 2, tagPos.y - 14, tw, 22);
+      lCtx.fillStyle = (actState === 3) ? '#ffffff' : '#000000';
+      lCtx.textAlign = 'center';
+      lCtx.fillText(tagText, tagPos.x, tagPos.y + 1);
+      lCtx.textAlign = 'left';
+    }
+
+    requestAnimationFrame(renderLobby);
+  }
+
+  // Tạo Thumbnail PNG 192x192 cho phím tắt màn hình chính
+  (function buildAppThumbnail() {
+    const CUSTOM_ICON_BASE64 = "";
+    let pngUrl = CUSTOM_ICON_BASE64;
+    if (!pngUrl) {
+      let ic = document.createElement('canvas');
+      ic.width = 192; ic.height = 192;
+      let x = ic.getContext('2d');
+      let g = x.createRadialGradient(96, 75, 12, 96, 96, 110);
+      g.addColorStop(0, '#1e2433'); g.addColorStop(1, '#08090c');
+      x.fillStyle = g; x.fillRect(0, 0, 192, 192);
+      x.strokeStyle = '#ffffff'; x.lineWidth = 6;
+      x.strokeRect(10, 10, 172, 172);
+      x.beginPath();
+      x.moveTo(96, 30); x.lineTo(148, 52); x.lineTo(142, 110);
+      x.quadraticCurveTo(138, 146, 96, 162);
+      x.quadraticCurveTo(54, 146, 50, 110);
+      x.lineTo(44, 52); x.closePath();
+      x.fillStyle = '#ffffff'; x.fill();
+      x.fillStyle = '#08090c';
+      x.fillRect(76, 88, 40, 34);
+      x.strokeStyle = '#08090c'; x.lineWidth = 7;
+      x.beginPath(); x.arc(96, 86, 13, Math.PI, 0); x.stroke();
+      x.fillStyle = '#ef4444';
+      x.beginPath(); x.arc(154, 38, 10, 0, Math.PI * 2); x.fill();
+      pngUrl = ic.toDataURL('image/png');
+    }
+    let f = document.getElementById('favIcon');
+    let a = document.getElementById('appleIcon');
+    if (f) f.href = pngUrl;
+    if (a) a.href = pngUrl;
+  })();
+
+  drawVibChart();
+  requestAnimationFrame(renderLobby);
+
+  window.addEventListener('DOMContentLoaded', () => {
+    let u = localStorage.getItem('chongtrom_u');
+    let p = localStorage.getItem('chongtrom_p');
+    if (u && p) connectMqtt(u, p);
+    else document.getElementById('authModal').classList.remove('hidden');
+  });
+</script>
 </body>
 </html>
