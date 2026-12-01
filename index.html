@@ -1405,4 +1405,268 @@ Trang thai: CHO </div>
     fps.scene.background = new THREE.Color(0x0f172a);
     fps.scene.fog = new THREE.Fog(0x0f172a, 24, 85);
 
-    fps.camera
+    fps.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 150);
+    fps.camera.rotation.order = 'YXZ';
+    fps.camera.position.set(0, 1.7, -1.5);
+    fps.camera.rotation.set(0, fps.yaw, 0);
+    fps.scene.add(fps.camera);
+
+    fps.renderer = new THREE.WebGLRenderer({ antialias: true });
+    fps.renderer.setSize(window.innerWidth, window.innerHeight);
+    fps.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(fps.renderer.domElement);
+
+    // Ánh sáng khu phố ban đêm / chiều muộn
+    fps.scene.add(new THREE.AmbientLight(0x94a3b8, 0.78));
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.9);
+    dirLight.position.set(18, 35, 22);
+    fps.scene.add(dirLight);
+
+    fps.clock = new THREE.Clock();
+    fps.raycaster = new THREE.Raycaster();
+
+    buildNeighborhoodMap();
+    buildFirstPersonGun();
+    buildIntruder3D();
+
+    // Lắng nghe phím & chuột cho chế độ FPS
+    window.addEventListener('keydown', e => {
+      if (!fpsOpen) return;
+      fps.keys[e.code] = true;
+      if (e.code === 'KeyR' && document.pointerLockElement === fps.renderer.domElement) triggerReload();
+    });
+    window.addEventListener('keyup', e => { fps.keys[e.code] = false; });
+
+    document.addEventListener('mousemove', e => {
+      if (!fpsOpen || document.pointerLockElement !== fps.renderer.domElement) return;
+      fps.yaw   -= e.movementX * 0.0022;
+      fps.pitch -= e.movementY * 0.0022;
+      fps.pitch  = Math.max(-1.45, Math.min(1.45, fps.pitch));
+    });
+
+    window.addEventListener('mousedown', e => {
+      if (!fpsOpen || e.button !== 0) return;
+      if (document.pointerLockElement === fps.renderer.domElement) {
+        fireFpsGun();
+      }
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      if (!fpsOpen) return;
+      const locked = (document.pointerLockElement === fps.renderer.domElement);
+      document.getElementById('fpsMenu').classList.toggle('hidden', locked);
+      if (!locked) {
+        fps.keys = {};
+        document.getElementById('btnFpsResume').innerText = 'TIẾP TỤC CHƠI';
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (!fps.inited) return;
+      fps.camera.aspect = window.innerWidth / window.innerHeight;
+      fps.camera.updateProjectionMatrix();
+      fps.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animateFps();
+  }
+
+  function animateFps() {
+    requestAnimationFrame(animateFps);
+    if (!fpsOpen) return;
+
+    const dt = Math.min(fps.clock.getDelta(), 0.05);
+    const t = performance.now() * 0.001;
+    const isLocked = (document.pointerLockElement === fps.renderer.domElement);
+
+    // Đồng bộ đèn báo trên cửa nhà 3D với trạng thái thật của mạch IoT
+    if (fps.beaconMat) {
+      if (st.alert >= 3) {
+        fps.beaconMat.color.setHex(0xef4444);
+        fps.beaconMat.emissive.setHex(Math.floor(t * 10) % 2 ? 0xff0000 : 0x550000);
+      } else if (st.alert >= 1) {
+        fps.beaconMat.color.setHex(0xfbbf24);
+        fps.beaconMat.emissive.setHex(0xd97706);
+      } else {
+        fps.beaconMat.color.setHex(0x22c55e);
+        fps.beaconMat.emissive.setHex(0x16a34a);
+      }
+    }
+
+    if (isLocked) {
+      // 1. Xoay góc nhìn chuột
+      fps.camera.rotation.y = fps.yaw;
+      fps.camera.rotation.x = fps.pitch;
+
+      // 2. Di chuyển WASD + Shift chạy nhanh + Va chạm tường
+      let fMove = (fps.keys['KeyW'] ? 1 : 0) - (fps.keys['KeyS'] ? 1 : 0);
+      let rMove = (fps.keys['KeyD'] ? 1 : 0) - (fps.keys['KeyA'] ? 1 : 0);
+      let speed = fps.keys['ShiftLeft'] ? 11.5 : 7.5;
+
+      let moving = (fMove !== 0 || rMove !== 0);
+      if (moving) {
+        let len = Math.hypot(fMove, rMove);
+        fMove /= len; rMove /= len;
+
+        let fwdX = -Math.sin(fps.yaw), fwdZ = -Math.cos(fps.yaw);
+        let rightX = Math.cos(fps.yaw), rightZ = -Math.sin(fps.yaw);
+
+        let dx = (fwdX * fMove + rightX * rMove) * speed * dt;
+        let dz = (fwdZ * fMove + rightZ * rMove) * speed * dt;
+
+        let curX = fps.camera.position.x, curZ = fps.camera.position.z;
+        if (!checkPlayerCollision(curX + dx, curZ)) fps.camera.position.x += dx;
+        if (!checkPlayerCollision(fps.camera.position.x, curZ + dz)) fps.camera.position.z += dz;
+      }
+
+      // 3. Nhảy (Space) & Trọng lực
+      if (fps.keys['Space'] && fps.onGround) {
+        fps.velY = 6.8;
+        fps.onGround = false;
+      }
+      fps.velY -= 19.5 * dt;
+      fps.camera.position.y += fps.velY * dt;
+      if (fps.camera.position.y <= 1.7) {
+        fps.camera.position.y = 1.7;
+        fps.velY = 0;
+        fps.onGround = true;
+      }
+
+      // 4. Rung lắc súng khi bước đi & giật súng khi bắn
+      let bobX = moving && fps.onGround ? Math.cos(t * 11) * 0.014 : 0;
+      let bobY = moving && fps.onGround ? Math.abs(Math.sin(t * 11)) * 0.016 : 0;
+      fps.gunRecoil = Math.max(0, fps.gunRecoil - dt * 1.1);
+      fps.gunGroup.position.set(0.28 + bobX, -0.24 - bobY, -0.48 + fps.gunRecoil);
+      fps.gunGroup.rotation.x = fps.gunRecoil * 1.4;
+
+      // 5. AI Kẻ đột nhập di chuyển từ ngoài phố -> cổng -> trước cửa nhà
+      if (fps.intruderDead) {
+        fps.respawnTimer -= dt;
+        if (fps.respawnTimer <= 0) spawnIntruder();
+      } else {
+        const targets = [
+          new THREE.Vector3(0, 0, 7.2),   // Điểm 0: Trước cổng
+          new THREE.Vector3(0, 0, -4.6)   // Điểm 1: Áp sát cửa nhà chính
+        ];
+        const target = targets[fps.intruderWaypoint];
+        const toTarget = target.clone().sub(fps.intruder.position);
+        const dist = toTarget.length();
+
+        if (dist > 0.35) {
+          toTarget.normalize();
+          const enemySpeed = Math.min(3.2 + fps.wave * 0.25, 6.2);
+          fps.intruder.position.addScaledVector(toTarget, enemySpeed * dt);
+          fps.intruder.lookAt(target.x, 0, target.z);
+
+          // Hoạt ảnh chạy bộ
+          fps.intruder.userData.legL.rotation.x = Math.sin(t * 12) * 0.65;
+          fps.intruder.userData.legR.rotation.x = -Math.sin(t * 12) * 0.65;
+          fps.intruder.userData.armL.rotation.x = -Math.sin(t * 12) * 0.5;
+          fps.intruder.userData.armR.rotation.x = Math.sin(t * 12) * 0.5;
+        } else if (fps.intruderWaypoint === 0) {
+          fps.intruderWaypoint = 1;
+          document.getElementById('fpsEnemyStatus').innerText = 'CẢNH BÁO: KẺ TRỘM ĐÃ VÀO SÂN NHÀ!';
+        } else {
+          // Đang đập cửa nhà bạn
+          fps.intruder.lookAt(0, 0, -6);
+          fps.intruder.userData.armR.rotation.x = -1.2 + Math.sin(t * 18) * 0.7;
+          document.getElementById('fpsEnemyStatus').innerText = 'NGUY HIỂM: KẺ TRỘM ĐANG PHÁ CỬA CHÍNH!';
+        }
+
+        // Hiệu ứng lóe trắng khi bị trúng đạn
+        if (fps.intruderHitFlash > 0) {
+          fps.intruderHitFlash -= dt;
+          fps.intruderParts.forEach(m => m.material.color.setHex(fps.intruderHitFlash > 0 ? 0xffffff : m.userData.origColor));
+        }
+      }
+    }
+
+    // 6. Cập nhật hạt vỡ & tia đạn
+    for (let i = fps.particles.length - 1; i >= 0; i--) {
+      const p = fps.particles[i];
+      p.life -= dt;
+      p.vy -= 18 * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y = Math.max(0.08, p.mesh.position.y + p.vy * dt);
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.rotation.x += 8 * dt;
+      if (p.life <= 0) {
+        fps.scene.remove(p.mesh);
+        fps.particles.splice(i, 1);
+      }
+    }
+    for (let i = fps.tracers.length - 1; i >= 0; i--) {
+      fps.tracers[i].life -= dt;
+      if (fps.tracers[i].life <= 0) {
+        fps.scene.remove(fps.tracers[i].line);
+        fps.tracers.splice(i, 1);
+      }
+    }
+
+    fps.renderer.render(fps.scene, fps.camera);
+  }
+
+  function openFpsMode() {
+    initAudio();
+    fpsOpen = true;
+    document.getElementById('fpsOverlay').classList.remove('hidden');
+    document.getElementById('fpsMenu').classList.remove('hidden');
+    initFpsEngine();
+    fps.clock.getDelta();
+  }
+
+  function lockFpsPointer() {
+    initAudio();
+    if (fps.renderer && fps.renderer.domElement.requestPointerLock) {
+      fps.renderer.domElement.requestPointerLock();
+    }
+  }
+
+  function closeFpsMode() {
+    fpsOpen = false;
+    fps.keys = {};
+    if (document.pointerLockElement) document.exitPointerLock();
+    document.getElementById('fpsOverlay').classList.add('hidden');
+  }
+
+  // Tạo Thumbnail PNG 192x192 cho phím tắt màn hình chính
+  (function buildAppThumbnail() {
+    const CUSTOM_ICON_BASE64 = "";
+    let pngUrl = CUSTOM_ICON_BASE64;
+    if (!pngUrl) {
+      let ic = document.createElement('canvas');
+      ic.width = 192; ic.height = 192;
+      let x = ic.getContext('2d');
+      let g = x.createRadialGradient(96, 75, 12, 96, 96, 110);
+      g.addColorStop(0, '#1e2433'); g.addColorStop(1, '#08090c');
+      x.fillStyle = g; x.fillRect(0, 0, 192, 192);
+      x.strokeStyle = '#ffffff'; x.lineWidth = 6; x.strokeRect(10, 10, 172, 172);
+      x.beginPath();
+      x.moveTo(96, 30); x.lineTo(148, 52); x.lineTo(142, 110);
+      x.quadraticCurveTo(138, 146, 96, 162); x.quadraticCurveTo(54, 146, 50, 110);
+      x.lineTo(44, 52); x.closePath();
+      x.fillStyle = '#ffffff'; x.fill();
+      x.fillStyle = '#08090c'; x.fillRect(76, 88, 40, 34);
+      x.strokeStyle = '#08090c'; x.lineWidth = 7;
+      x.beginPath(); x.arc(96, 86, 13, Math.PI, 0); x.stroke();
+      x.fillStyle = '#ef4444'; x.beginPath(); x.arc(154, 38, 10, 0, Math.PI * 2); x.fill();
+      pngUrl = ic.toDataURL('image/png');
+    }
+    let f = document.getElementById('favIcon');
+    let a = document.getElementById('appleIcon');
+    if (f) f.href = pngUrl;
+    if (a) a.href = pngUrl;
+  })();
+
+  drawVibChart();
+  requestAnimationFrame(renderLobby);
+
+  window.addEventListener('DOMContentLoaded', () => {
+    let u = localStorage.getItem('chongtrom_u');
+    let p = localStorage.getItem('chongtrom_p');
+    if (u && p) connectMqtt(u, p);
+    else document.getElementById('authModal').classList.remove('hidden');
+  });
+</script>
+</body>
+</html>
