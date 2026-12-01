@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Chống Trộm 3D</title>
+  <title>Chống Trộm 3D &amp; Nhập Vai FPS</title>
   <meta name="theme-color" content="#08090c">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,7 +12,11 @@
   <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Giam%20Sat%20Chong%20Trom%203D%22%2C%22short_name%22%3A%22Chong%20Trom%203D%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%2308090c%22%2C%22theme_color%22%3A%22%2308090c%22%7D">
   <link id="favIcon" rel="icon" type="image/png" sizes="192x192" href="">
   <link id="appleIcon" rel="apple-touch-icon" sizes="192x192" href="">
+
+  <!-- MQTT.js cho EMQX Cloud & Three.js cho chế độ FPS Nhập Vai -->
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
     body {
@@ -33,7 +37,16 @@
       background: #ffffff; color: #000000; font-size: 0.7rem; padding: 2px 7px;
       border-radius: 3px; font-weight: 900; letter-spacing: 1px;
     }
-    .conn-bar { display: flex; align-items: center; gap: 12px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.5px; flex-wrap: wrap; }
+    .conn-bar { display: flex; align-items: center; gap: 10px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.5px; flex-wrap: wrap; }
+    .btn-fps-launch {
+      background: linear-gradient(135deg, #f59e0b, #ef4444);
+      color: #ffffff; border: 1px solid #fbbf24;
+      padding: 6px 14px; border-radius: 5px; font-size: 0.78rem; font-weight: 900;
+      letter-spacing: 1px; text-transform: uppercase; cursor: pointer;
+      box-shadow: 0 0 14px rgba(239, 68, 68, 0.45); transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .btn-fps-launch:hover { transform: translateY(-1px); box-shadow: 0 0 22px rgba(251, 191, 36, 0.75); }
+
     .main-layout {
       display: grid; grid-template-columns: 470px 1fr; gap: 16px;
       padding: 16px; max-width: 1600px; margin: 0 auto;
@@ -57,8 +70,7 @@
       font-family: Consolas, 'Courier New', monospace;
       font-size: 1.25rem; font-weight: 900; letter-spacing: 2px;
       padding: 8px 12px; border-radius: 4px; white-space: pre;
-      line-height: 1.4; min-height: 70px; overflow: hidden;
-      transition: 0.2s;
+      line-height: 1.4; min-height: 70px; overflow: hidden; transition: 0.2s;
     }
     .lcd-screen.al-yellow { background: #fbbf24; color: #1c1002; box-shadow: 0 0 18px rgba(251,191,36,0.5); }
     .lcd-screen.al-red { background: #ef4444; color: #ffffff; animation: pulseRed 0.5s infinite alternate; }
@@ -127,7 +139,7 @@
       background: rgba(239,68,68,0.95); color: #fff; border-left-color: #fff;
       box-shadow: 0 0 25px rgba(239,68,68,0.85); animation: pulseRed 0.5s infinite alternate;
     }
-    .hud-top-right { position: absolute; top: 14px; right: 16px; display: flex; gap: 6px; flex-wrap: wrap; }
+    .hud-top-right { position: absolute; top: 14px; right: 16px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 65%; }
     .hud-btn {
       background: rgba(15,18,26,0.85); color: #cbd5e1; border: 1px solid #3b4254;
       padding: 5px 10px; border-radius: 4px; font-size: 0.72rem; font-weight: 800;
@@ -144,7 +156,7 @@
     .sensor-tag.tag-yellow { background: #fbbf24; color: #000; }
     .sensor-tag.tag-red { background: #ef4444; color: #fff; }
 
-    /* Hộp thoại đăng nhập Monochrome (bảo mật User/Pass không lộ trên GitHub) */
+    /* Hộp thoại đăng nhập Monochrome */
     .auth-backdrop {
       position: fixed; inset: 0; background: rgba(5, 6, 8, 0.92);
       display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 99;
@@ -168,11 +180,115 @@
       border-radius: 6px; font-weight: 900; font-size: 0.82rem; letter-spacing: 1px;
       text-transform: uppercase; cursor: pointer;
     }
+
+    /* ================= GIAO DIỆN CHẾ ĐỘ NHẬP VAI (FPS KRUNKER STYLE) ================= */
+    #fpsOverlay {
+      position: fixed; inset: 0; z-index: 200; background: #05070c;
+      display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+    #fpsContainer { width: 100%; height: 100%; position: absolute; inset: 0; }
+    .fps-hud { position: absolute; inset: 0; pointer-events: none; z-index: 210; }
+
+    /* Tâm ngắm Krunker + Hitmarker */
+    .crosshair {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 24px; height: 24px;
+    }
+    .crosshair::before, .crosshair::after {
+      content: ''; position: absolute; background: #22c55e; box-shadow: 0 0 3px #000;
+    }
+    .crosshair::before { top: 11px; left: 2px; width: 20px; height: 2px; }
+    .crosshair::after  { left: 11px; top: 2px; height: 20px; width: 2px; }
+    .crosshair-dot {
+      position: absolute; top: 50%; left: 50%; width: 4px; height: 4px;
+      margin: -2px 0 0 -2px; background: #ffffff; border-radius: 50%;
+    }
+    .hitmarker {
+      position: absolute; top: 50%; left: 50%; width: 26px; height: 26px;
+      transform: translate(-50%, -50%) rotate(45deg); opacity: 0; transition: opacity 0.08s;
+    }
+    .hitmarker.show { opacity: 1; }
+    .hitmarker.headshot::before, .hitmarker.headshot::after { background: #ef4444; }
+    .hitmarker::before, .hitmarker::after {
+      content: ''; position: absolute; background: #fbbf24; box-shadow: 0 0 4px #000;
+    }
+    .hitmarker::before { top: 12px; left: 0; width: 26px; height: 2.5px; }
+    .hitmarker::after  { left: 12px; top: 0; height: 26px; width: 2.5px; }
+
+    .fps-top-bar {
+      position: absolute; top: 16px; left: 20px; right: 20px;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+    }
+    .fps-pill {
+      background: rgba(8, 10, 16, 0.78); border: 1px solid rgba(255,255,255,0.2);
+      padding: 8px 14px; border-radius: 6px; backdrop-filter: blur(4px);
+    }
+    .fps-score-big { font-size: 1.35rem; font-weight: 900; color: #fbbf24; letter-spacing: 1px; }
+    .fps-sub-txt { font-size: 0.72rem; color: #cbd5e1; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; }
+
+    .fps-enemy-bar-wrap {
+      position: absolute; top: 76px; left: 50%; transform: translateX(-50%);
+      width: 280px; background: rgba(8,10,16,0.82); border: 1px solid #ef4444;
+      border-radius: 6px; padding: 6px 10px; text-align: center;
+    }
+    .fps-enemy-hp-bg { width: 100%; height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+    .fps-enemy-hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ef4444, #f97316); transition: width 0.1s; }
+
+    .fps-kill-feed {
+      position: absolute; top: 132px; left: 50%; transform: translateX(-50%);
+      font-size: 1.1rem; font-weight: 900; color: #fbbf24; text-shadow: 0 2px 8px #000;
+      letter-spacing: 1.5px; opacity: 0; transition: opacity 0.25s; text-transform: uppercase;
+    }
+    .fps-kill-feed.show { opacity: 1; }
+
+    .fps-bottom-left {
+      position: absolute; bottom: 20px; left: 20px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .fps-bottom-right {
+      position: absolute; bottom: 20px; right: 20px; text-align: right;
+    }
+    .fps-ammo { font-size: 2rem; font-weight: 900; color: #ffffff; letter-spacing: 2px; text-shadow: 0 2px 10px #000; }
+    .fps-ammo span { font-size: 1rem; color: #94a3b8; }
+
+    /* Menu Tạm dừng / Vào trận FPS */
+    #fpsMenu {
+      position: absolute; inset: 0; z-index: 220;
+      background: rgba(6, 8, 13, 0.82); backdrop-filter: blur(6px);
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .fps-menu-card {
+      background: #10131c; border: 2px solid #ffffff; border-radius: 12px;
+      padding: 26px 28px; width: 100%; max-width: 440px; text-align: center;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.9);
+    }
+    .fps-menu-card h2 { font-size: 1.45rem; font-weight: 900; letter-spacing: 2px; color: #ffffff; margin-bottom: 6px; text-transform: uppercase; }
+    .fps-menu-card .fps-tag {
+      display: inline-block; background: #ef4444; color: #fff; font-size: 0.7rem;
+      font-weight: 900; padding: 3px 9px; border-radius: 4px; margin-bottom: 14px; letter-spacing: 1px;
+    }
+    .fps-controls-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      background: #080a10; border: 1px solid #262b38; border-radius: 8px;
+      padding: 12px; margin-bottom: 18px; text-align: left; font-size: 0.8rem; color: #cbd5e1;
+    }
+    .fps-controls-grid b { color: #fbbf24; }
+    .fps-menu-btn {
+      width: 100%; padding: 12px; border: none; border-radius: 6px;
+      font-weight: 900; font-size: 0.9rem; letter-spacing: 1.2px;
+      text-transform: uppercase; cursor: pointer; margin-bottom: 10px;
+    }
+    .fps-btn-play { background: #ffffff; color: #050608; }
+    .fps-btn-play:hover { background: #fbbf24; }
+    .fps-btn-exit { background: #1e2433; color: #f8fafc; border: 1px solid #475569; margin-bottom: 0; }
+    .fps-btn-exit:hover { background: #ef4444; border-color: #ef4444; }
+
     .hidden { display: none !important; }
   </style>
 </head>
 <body>
 
+<!-- KHUNG ĐĂNG NHẬP MQTT BẢO MẬT -->
 <div id="authModal" class="auth-backdrop hidden">
   <div class="auth-box">
     <h2>Xác Thực MQTT Cloud</h2>
@@ -190,6 +306,66 @@
   </div>
 </div>
 
+<!-- CHẾ ĐỘ CHƠI GAME NHẬP VAI FPS (KRUNKER STYLE) -->
+<div id="fpsOverlay" class="hidden">
+  <div id="fpsContainer"></div>
+
+  <div class="fps-hud">
+    <div class="crosshair"><div class="crosshair-dot"></div></div>
+    <div id="fpsHitmarker" class="hitmarker"></div>
+
+    <div class="fps-top-bar">
+      <div class="fps-pill">
+        <div class="fps-sub-txt">KHU VỰC: SÂN NHÀ &amp; KHU PHỐ</div>
+        <div id="fpsIotBadge" class="fps-sub-txt" style="color:#22c55e; margin-top:2px;">MẠCH THẬT: AN TOÀN</div>
+      </div>
+      <div class="fps-pill" style="text-align:right;">
+        <div id="fpsScore" class="fps-score-big">HẠ GỤC: 0</div>
+        <div id="fpsWave" class="fps-sub-txt">ĐỢT ĐỘT NHẬP #1</div>
+      </div>
+    </div>
+
+    <div class="fps-enemy-bar-wrap">
+      <div id="fpsEnemyStatus" class="fps-sub-txt" style="color:#fecaca;">KẺ ĐỘT NHẬP ĐANG TIẾN VÀO CỔNG!</div>
+      <div class="fps-enemy-hp-bg"><div id="fpsEnemyHp" class="fps-enemy-hp-fill"></div></div>
+    </div>
+
+    <div id="fpsKillFeed" class="fps-kill-feed">HEADSHOT! +100</div>
+
+    <div class="fps-bottom-left">
+      <div class="fps-pill">
+        <div class="fps-sub-txt">WASD: DI CHUYỂN • SHIFT: CHẠY • SPACE: NHẢY</div>
+        <div class="fps-sub-txt" style="color:#94a3b8; margin-top:2px;">CHUỘT TRÁI: BẮN • R: NẠP ĐẠN • ESC: TẠM DỪNG</div>
+      </div>
+    </div>
+
+    <div class="fps-bottom-right">
+      <div class="fps-pill">
+        <div id="fpsAmmo" class="fps-ammo">12 <span>/ ∞</span></div>
+        <div id="fpsWeaponState" class="fps-sub-txt" style="color:#38bdf8;">SÚNG BẢO VỆ SẴN SÀNG</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="fpsMenu">
+    <div class="fps-menu-card">
+      <div class="fps-tag">FPS 3D • SÂN NHÀ &amp; KHU PHỐ</div>
+      <h2>CHẾ ĐỘ NHẬP VAI</h2>
+      <div class="fps-controls-grid">
+        <div><b>W A S D</b>: Di chuyển</div>
+        <div><b>CHUỘT</b>: Xoay góc nhìn</div>
+        <div><b>CHUỘT TRÁI</b>: Bắn súng</div>
+        <div><b>SPACE / SHIFT</b>: Nhảy / Chạy</div>
+        <div><b>PHÍM R</b>: Nạp lại đạn</div>
+        <div><b>PHÍM ESC</b>: Mở lại menu</div>
+      </div>
+      <button id="btnFpsResume" class="fps-menu-btn fps-btn-play" onclick="lockFpsPointer()">NHẤN ĐỂ BẮT ĐẦU BẢO VỆ NHÀ</button>
+      <button class="fps-menu-btn fps-btn-exit" onclick="closeFpsMode()">QUAY LẠI BẢNG ĐIỀU KHIỂN IOT</button>
+    </div>
+  </div>
+</div>
+
+<!-- GIAO DIỆN GIÁM SÁT IOT CHÍNH -->
 <div class="top-header">
   <div class="brand-title">
     <span class="brand-tag">EDGE + 3D TWIN</span>
@@ -198,6 +374,7 @@
   <div class="conn-bar">
     <span id="stmBadge" style="color:#cbd5e1;">STM32: ĐANG ĐỒNG BỘ...</span>
     <span id="wsBadge" style="color:#fbbf24;">MQTT CLOUD: CHỜ ĐĂNG NHẬP</span>
+    <button class="btn-fps-launch" onclick="openFpsMode()">🎮 NHẬP VAI</button>
     <button class="hud-btn" onclick="logoutMqtt()">ĐỔI TK</button>
   </div>
 </div>
@@ -288,6 +465,7 @@ Trang thai: CHO </div>
     </div>
 
     <div class="hud-top-right">
+      <button class="btn-fps-launch" style="padding:5px 10px; font-size:0.72rem;" onclick="openFpsMode()">🎮 NHẬP VAI</button>
       <button id="simAuto" class="hud-btn active" onclick="setSimMode(-1)">THEO MẠCH THẬT</button>
       <button id="sim0" class="hud-btn" onclick="setSimMode(0)">1. ĐỨNG CỬA</button>
       <button id="sim1" class="hud-btn" onclick="setSimMode(1)">2. CHẠM CỬA</button>
@@ -317,6 +495,7 @@ Trang thai: CHO </div>
   let vibHistory = Array(24).fill(1.0);
   let st = { mode: 0, alert: 0, pir: 0, door: 0, r1: 0, r2: 0, buz: 0, vib: 100 };
   let simOverride = -1;
+  let fpsOpen = false;
 
   function initAudio() {
     try {
@@ -405,12 +584,19 @@ Trang thai: CHO </div>
     st.buz   = parseInt(p[7]);
     st.vib   = parseInt(p[8]);
 
-    // Khóa cứng luôn hiển thị đủ 2 dòng 16 ký tự trên LCD
     let l1 = (p[9] || ' ').padEnd(16, ' ').substring(0, 16);
     let l2 = (p[10] || ' ').padEnd(16, ' ').substring(0, 16);
     let evId = parseInt(p[11]), evTag = p[12], evTime = p[13], evText = p[14];
 
     document.getElementById('stmBadge').innerText = stm ? 'STM32: ONLINE (UART OK)' : 'STM32: CHẾ ĐỘ MÔ PHỎNG';
+
+    // Cập nhật trạng thái mạch thật vào HUD của chế độ Nhập Vai FPS
+    let fpsBadge = document.getElementById('fpsIotBadge');
+    if (fpsBadge) {
+      if (st.alert >= 3) { fpsBadge.innerText = 'MẠCH THẬT: BÁO ĐỘNG ĐỎ!'; fpsBadge.style.color = '#ef4444'; }
+      else if (st.alert >= 1) { fpsBadge.innerText = 'MẠCH THẬT: CÓ TÁC ĐỘNG CỬA!'; fpsBadge.style.color = '#fbbf24'; }
+      else { fpsBadge.innerText = 'MẠCH THẬT: AN TOÀN'; fpsBadge.style.color = '#22c55e'; }
+    }
 
     let lcd = document.getElementById('virtualLcd');
     lcd.textContent = l1 + '\n' + l2;
@@ -498,9 +684,7 @@ Trang thai: CHO </div>
     });
 
     mqttClient.on('message', (topic, message) => {
-      if (topic === TOPIC_STATE) {
-        parseRawState(message.toString());
-      }
+      if (topic === TOPIC_STATE) parseRawState(message.toString());
     });
 
     mqttClient.on('error', () => {
@@ -548,7 +732,7 @@ Trang thai: CHO </div>
     mqttClient.publish(TOPIC_CMD, c);
   }
 
-  // ================= ENGINE SẢNH CHỜ 3D GAME =================
+  // ================= ENGINE SẢNH CHỜ 3D DASHBOARD =================
   const lCanvas = document.getElementById('lobbyCanvas');
   const lCtx = lCanvas.getContext('2d');
   let camYaw = -0.38, camPitch = 0.24, isDragging = false, lastMX = 0, lastMY = 0;
@@ -557,26 +741,21 @@ Trang thai: CHO </div>
   lCanvas.addEventListener('mousedown', e => { isDragging = true; lastMX = e.clientX; lastMY = e.clientY; });
   window.addEventListener('mouseup', () => isDragging = false);
   window.addEventListener('mousemove', e => {
-    if (!isDragging) return;
+    if (!isDragging || fpsOpen) return;
     camYaw += (e.clientX - lastMX) * 0.008;
     camPitch = Math.max(0.05, Math.min(0.65, camPitch + (e.clientY - lastMY) * 0.006));
     lastMX = e.clientX; lastMY = e.clientY;
   });
 
   lCanvas.addEventListener('touchstart', e => {
-    if (e.touches.length === 1) {
-      isDragging = true;
-      lastMX = e.touches[0].clientX;
-      lastMY = e.touches[0].clientY;
-    }
+    if (e.touches.length === 1) { isDragging = true; lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY; }
   }, { passive: true });
   window.addEventListener('touchend', () => isDragging = false);
   lCanvas.addEventListener('touchmove', e => {
-    if (!isDragging || e.touches.length !== 1) return;
+    if (!isDragging || fpsOpen || e.touches.length !== 1) return;
     camYaw += (e.touches[0].clientX - lastMX) * 0.01;
     camPitch = Math.max(0.05, Math.min(0.65, camPitch + (e.touches[0].clientY - lastMY) * 0.008));
-    lastMX = e.touches[0].clientX;
-    lastMY = e.touches[0].clientY;
+    lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY;
   }, { passive: true });
 
   function project3D(x, y, z, w, h) {
@@ -595,30 +774,20 @@ Trang thai: CHO </div>
     let w = lCanvas.width, h = lCanvas.height;
     let hx = dx / 2, hy = dy / 2, hz = dz / 2;
     let v = [
-      project3D(cx - hx, cy - hy, cz - hz, w, h),
-      project3D(cx + hx, cy - hy, cz - hz, w, h),
-      project3D(cx + hx, cy + hy, cz - hz, w, h),
-      project3D(cx - hx, cy + hy, cz - hz, w, h),
-      project3D(cx - hx, cy - hy, cz + hz, w, h),
-      project3D(cx + hx, cy - hy, cz + hz, w, h),
-      project3D(cx + hx, cy + hy, cz + hz, w, h),
-      project3D(cx - hx, cy + hy, cz + hz, w, h)
+      project3D(cx - hx, cy - hy, cz - hz, w, h), project3D(cx + hx, cy - hy, cz - hz, w, h),
+      project3D(cx + hx, cy + hy, cz - hz, w, h), project3D(cx - hx, cy + hy, cz - hz, w, h),
+      project3D(cx - hx, cy - hy, cz + hz, w, h), project3D(cx + hx, cy - hy, cz + hz, w, h),
+      project3D(cx + hx, cy + hy, cz + hz, w, h), project3D(cx - hx, cy + hy, cz + hz, w, h)
     ];
-
     function fillQuad(i0, i1, i2, i3, fill) {
       lCtx.fillStyle = fill;
       lCtx.strokeStyle = strokeCol || 'rgba(0,0,0,0.45)';
       lCtx.lineWidth = 1;
       lCtx.beginPath();
-      lCtx.moveTo(v[i0].x, v[i0].y);
-      lCtx.lineTo(v[i1].x, v[i1].y);
-      lCtx.lineTo(v[i2].x, v[i2].y);
-      lCtx.lineTo(v[i3].x, v[i3].y);
-      lCtx.closePath();
-      lCtx.fill();
-      lCtx.stroke();
+      lCtx.moveTo(v[i0].x, v[i0].y); lCtx.lineTo(v[i1].x, v[i1].y);
+      lCtx.lineTo(v[i2].x, v[i2].y); lCtx.lineTo(v[i3].x, v[i3].y);
+      lCtx.closePath(); lCtx.fill(); lCtx.stroke();
     }
-
     if (camYaw >= 0) fillQuad(0, 4, 7, 3, colSide);
     else             fillQuad(1, 5, 6, 2, colSide);
     fillQuad(0, 1, 2, 3, colFront);
@@ -626,6 +795,9 @@ Trang thai: CHO </div>
   }
 
   function renderLobby() {
+    requestAnimationFrame(renderLobby);
+    if (fpsOpen) return; // Tạm dừng vẽ sảnh 2.5D khi đang chơi FPS để máy mượt tối đa
+
     if (lCanvas.clientWidth > 0 && (lCanvas.width !== lCanvas.clientWidth || lCanvas.height !== lCanvas.clientHeight)) {
       lCanvas.width = lCanvas.clientWidth;
       lCanvas.height = lCanvas.clientHeight;
@@ -711,40 +883,19 @@ Trang thai: CHO </div>
     let doorD = Math.max(10, Math.sin(doorOpenAngle) * 90 + 10);
     drawBox3D(doorCenterX, 85, doorCenterZ, doorW, 170, doorD, '#473628', '#33251b', '#241a12', '#5c4738');
 
-    if (doorOpenAngle < 0.4) {
-      drawBox3D(35 + shakeX, 82, 40, 10, 10, 10, '#fbbf24', '#d97706', '#b45309');
-    }
-    if (isLocked) {
-      drawBox3D(46 + shakeX, 98, 38, 42, 14, 12, '#ffffff', '#e2e8f0', '#94a3b8', '#000000');
-    }
+    if (doorOpenAngle < 0.4) drawBox3D(35 + shakeX, 82, 40, 10, 10, 10, '#fbbf24', '#d97706', '#b45309');
+    if (isLocked) drawBox3D(46 + shakeX, 98, 38, 42, 14, 12, '#ffffff', '#e2e8f0', '#94a3b8', '#000000');
 
     if (actState >= 0) {
-      let charX = 0, charY = 0, charZ = -32;
-      let armR_Y = 0, armL_Y = 0, bodyLean = 0;
-
-      if (actState === 0) {
-        charY = Math.abs(Math.sin(t * 3)) * 3;
-        charX = Math.sin(t * 1.5) * 8;
-      } else if (actState === 1) {
-        charZ = -12;
-        armR_Y = 18 + Math.sin(t * 18) * 10;
-      } else if (actState === 2) {
-        charZ = -10;
-        bodyLean = Math.sin(t * 28) * 8;
-        armR_Y = 26 + Math.sin(t * 28) * 22;
-        armL_Y = 20 + Math.cos(t * 28) * 18;
-      } else if (actState === 3) {
-        charZ = 12;
-        charX = (Math.random() - 0.5) * 14;
-        charY = Math.abs(Math.sin(t * 45)) * 10;
-        armR_Y = 38; armL_Y = 38;
-      }
+      let charX = 0, charY = 0, charZ = -32, armR_Y = 0, armL_Y = 0, bodyLean = 0;
+      if (actState === 0) { charY = Math.abs(Math.sin(t * 3)) * 3; charX = Math.sin(t * 1.5) * 8; }
+      else if (actState === 1) { charZ = -12; armR_Y = 18 + Math.sin(t * 18) * 10; }
+      else if (actState === 2) { charZ = -10; bodyLean = Math.sin(t * 28) * 8; armR_Y = 26 + Math.sin(t * 28) * 22; armL_Y = 20 + Math.cos(t * 28) * 18; }
+      else if (actState === 3) { charZ = 12; charX = (Math.random() - 0.5) * 14; charY = Math.abs(Math.sin(t * 45)) * 10; armR_Y = 38; armL_Y = 38; }
 
       let shockFlash = (isShocking && actState === 3 && (Math.floor(t * 22) % 2 === 0));
-      let skinF = shockFlash ? '#e0f2fe' : '#3b281e';
-      let skinS = shockFlash ? '#38bdf8' : '#261912';
-      let suitF = shockFlash ? '#ffffff' : '#181a20';
-      let suitS = shockFlash ? '#7dd3fc' : '#0f1115';
+      let skinF = shockFlash ? '#e0f2fe' : '#3b281e', skinS = shockFlash ? '#38bdf8' : '#261912';
+      let suitF = shockFlash ? '#ffffff' : '#181a20', suitS = shockFlash ? '#7dd3fc' : '#0f1115';
       let stripeF = shockFlash ? '#0284c7' : '#d1d5db';
 
       drawBox3D(charX - 11, charY + 22, charZ, 13, 44, 14, suitF, suitF, suitS);
@@ -755,12 +906,9 @@ Trang thai: CHO </div>
       drawBox3D(charX - 26 + bodyLean * 0.4, charY + 64 + armL_Y * 0.6, charZ + armL_Y * 0.4, 12, 38, 12, skinF, suitF, suitS);
       drawBox3D(charX + 26 + bodyLean * 0.4, charY + 64 + armR_Y * 0.6, charZ + armR_Y * 0.4, 12, 38, 12, skinF, suitF, suitS);
 
-      if (actState === 1 || actState === 2) {
-        drawBox3D(charX + 26, charY + 78 + armR_Y * 0.8, charZ + 18, 5, 36, 5, '#e2e8f0', '#94a3b8', '#475569');
-      }
+      if (actState === 1 || actState === 2) drawBox3D(charX + 26, charY + 78 + armR_Y * 0.8, charZ + 18, 5, 36, 5, '#e2e8f0', '#94a3b8', '#475569');
 
-      let headX = charX + bodyLean * 0.7;
-      let headY = charY + 104;
+      let headX = charX + bodyLean * 0.7, headY = charY + 104;
       drawBox3D(headX, headY, charZ, 28, 28, 26, skinF, skinF, skinS);
       drawBox3D(headX, headY + 13, charZ, 30, 10, 28, '#111318', '#090a0d', '#050608');
 
@@ -772,56 +920,35 @@ Trang thai: CHO </div>
       lCtx.fillRect(pEyeL.x - 3, pEyeL.y - 2, 6, 4);
       lCtx.fillRect(pEyeR.x - 3, pEyeR.y - 2, 6, 4);
 
-      lCtx.strokeStyle = '#ffffff';
-      lCtx.lineWidth = 2.2;
-      lCtx.beginPath();
-      if (actState === 3) {
-        lCtx.strokeRect(pMouth.x - 6, pMouth.y - 4, 12, 8);
-      } else {
-        lCtx.moveTo(pMouth.x - 8, pMouth.y - 1);
-        lCtx.quadraticCurveTo(pMouth.x, pMouth.y + 6, pMouth.x + 9, pMouth.y - 3);
-        lCtx.stroke();
-      }
+      lCtx.strokeStyle = '#ffffff'; lCtx.lineWidth = 2.2; lCtx.beginPath();
+      if (actState === 3) lCtx.strokeRect(pMouth.x - 6, pMouth.y - 4, 12, 8);
+      else { lCtx.moveTo(pMouth.x - 8, pMouth.y - 1); lCtx.quadraticCurveTo(pMouth.x, pMouth.y + 6, pMouth.x + 9, pMouth.y - 3); lCtx.stroke(); }
 
       if (actState === 1 || actState === 2) {
         let hitPt = project3D(20, 88, 36, w, h);
-        lCtx.strokeStyle = '#fbbf24';
-        lCtx.lineWidth = 2;
+        lCtx.strokeStyle = '#fbbf24'; lCtx.lineWidth = 2;
         let rad = ((t * 60) % 38) + 6;
         lCtx.beginPath(); lCtx.arc(hitPt.x, hitPt.y, rad, 0, Math.PI * 2); lCtx.stroke();
-
         if (actState === 2) {
           for (let sp = 0; sp < 6; sp++) {
             let ang = sp * 1.05 + t * 15;
-            lCtx.beginPath();
-            lCtx.moveTo(hitPt.x, hitPt.y);
-            lCtx.lineTo(hitPt.x + Math.cos(ang) * 26, hitPt.y + Math.sin(ang) * 26);
-            lCtx.stroke();
+            lCtx.beginPath(); lCtx.moveTo(hitPt.x, hitPt.y);
+            lCtx.lineTo(hitPt.x + Math.cos(ang) * 26, hitPt.y + Math.sin(ang) * 26); lCtx.stroke();
           }
         }
       }
 
       if (actState === 3 && isShocking) {
-        let coilL = project3D(-55, 130, 45, w, h);
-        let coilR = project3D( 55, 130, 45, w, h);
+        let coilL = project3D(-55, 130, 45, w, h), coilR = project3D(55, 130, 45, w, h);
         let bodyCenter = project3D(charX, charY + 72, charZ, w, h);
-
         function drawLightning(pStart, pEnd, col, width) {
-          lCtx.strokeStyle = col;
-          lCtx.lineWidth = width;
-          lCtx.beginPath();
-          lCtx.moveTo(pStart.x, pStart.y);
+          lCtx.strokeStyle = col; lCtx.lineWidth = width; lCtx.beginPath(); lCtx.moveTo(pStart.x, pStart.y);
           for (let s = 1; s < 6; s++) {
             let frac = s / 6;
-            lCtx.lineTo(
-              pStart.x + (pEnd.x - pStart.x) * frac + (Math.random() - 0.5) * 34,
-              pStart.y + (pEnd.y - pStart.y) * frac + (Math.random() - 0.5) * 34
-            );
+            lCtx.lineTo(pStart.x + (pEnd.x - pStart.x) * frac + (Math.random() - 0.5) * 34, pStart.y + (pEnd.y - pStart.y) * frac + (Math.random() - 0.5) * 34);
           }
-          lCtx.lineTo(pEnd.x, pEnd.y);
-          lCtx.stroke();
+          lCtx.lineTo(pEnd.x, pEnd.y); lCtx.stroke();
         }
-
         drawLightning(coilL, bodyCenter, '#38bdf8', 4);
         drawLightning(coilR, bodyCenter, '#ffffff', 2.5);
         drawLightning(coilL, pMouth, '#ffffff', 2);
@@ -836,56 +963,446 @@ Trang thai: CHO </div>
       lCtx.fillStyle = (actState === 3) ? '#ef4444' : ((actState >= 1) ? '#fbbf24' : '#ffffff');
       lCtx.fillRect(tagPos.x - tw / 2, tagPos.y - 14, tw, 22);
       lCtx.fillStyle = (actState === 3) ? '#ffffff' : '#000000';
-      lCtx.textAlign = 'center';
-      lCtx.fillText(tagText, tagPos.x, tagPos.y + 1);
-      lCtx.textAlign = 'left';
+      lCtx.textAlign = 'center'; lCtx.fillText(tagText, tagPos.x, tagPos.y + 1); lCtx.textAlign = 'left';
     }
-
-    requestAnimationFrame(renderLobby);
   }
 
-  // Tạo Thumbnail PNG 192x192 cho phím tắt màn hình chính
-  (function buildAppThumbnail() {
-    const CUSTOM_ICON_BASE64 = "";
-    let pngUrl = CUSTOM_ICON_BASE64;
-    if (!pngUrl) {
-      let ic = document.createElement('canvas');
-      ic.width = 192; ic.height = 192;
-      let x = ic.getContext('2d');
-      let g = x.createRadialGradient(96, 75, 12, 96, 96, 110);
-      g.addColorStop(0, '#1e2433'); g.addColorStop(1, '#08090c');
-      x.fillStyle = g; x.fillRect(0, 0, 192, 192);
-      x.strokeStyle = '#ffffff'; x.lineWidth = 6;
-      x.strokeRect(10, 10, 172, 172);
-      x.beginPath();
-      x.moveTo(96, 30); x.lineTo(148, 52); x.lineTo(142, 110);
-      x.quadraticCurveTo(138, 146, 96, 162);
-      x.quadraticCurveTo(54, 146, 50, 110);
-      x.lineTo(44, 52); x.closePath();
-      x.fillStyle = '#ffffff'; x.fill();
-      x.fillStyle = '#08090c';
-      x.fillRect(76, 88, 40, 34);
-      x.strokeStyle = '#08090c'; x.lineWidth = 7;
-      x.beginPath(); x.arc(96, 86, 13, Math.PI, 0); x.stroke();
-      x.fillStyle = '#ef4444';
-      x.beginPath(); x.arc(154, 38, 10, 0, Math.PI * 2); x.fill();
-      pngUrl = ic.toDataURL('image/png');
+  // =========================================================================
+  // ================= ENGINE GAME FPS NHẬP VAI (KRUNKER 3D) =================
+  // =========================================================================
+  const fps = {
+    inited: false,
+    scene: null, camera: null, renderer: null,
+    clock: null, raycaster: null,
+    keys: {},
+    yaw: Math.PI, pitch: 0,
+    velY: 0, onGround: true,
+    colliders: [],     // Danh sách vật cản {minX, maxX, minZ, maxZ}
+    solidMeshes: [],   // Vật thể chặn tia đạn
+    gunGroup: null, muzzleFlash: null, gunRecoil: 0,
+    ammo: 12, maxAmmo: 12, reloading: false, lastShot: 0,
+    score: 0, wave: 1,
+    intruder: null, intruderParts: [], intruderHp: 100, intruderDead: false,
+    intruderHitFlash: 0, intruderWaypoint: 0, respawnTimer: 0,
+    particles: [], tracers: [],
+    beaconMat: null,
+    hitmarkerTimeout: null, killFeedTimeout: null
+  };
+
+  function playFpsSound(type) {
+    initAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    if (type === 'shoot') {
+      // Tiếng súng gọn, đanh kiểu Krunker
+      let osc = audioCtx.createOscillator();
+      let g = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(45, now + 0.11);
+      g.gain.setValueAtTime(0.28, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(g); g.connect(audioCtx.destination);
+      osc.start(now); osc.stop(now + 0.12);
+
+      // Tiếng nổ trắng (noise burst)
+      let bufSize = audioCtx.sampleRate * 0.08;
+      let buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+      let data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufSize);
+      let noise = audioCtx.createBufferSource();
+      noise.buffer = buf;
+      let ng = audioCtx.createGain();
+      ng.gain.setValueAtTime(0.22, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      noise.connect(ng); ng.connect(audioCtx.destination);
+      noise.start(now);
+    } else if (type === 'hit' || type === 'headshot') {
+      let osc = audioCtx.createOscillator();
+      let g = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(type === 'headshot' ? 1450 : 900, now);
+      osc.frequency.exponentialRampToValueAtTime(type === 'headshot' ? 1900 : 500, now + 0.06);
+      g.gain.setValueAtTime(0.25, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      osc.connect(g); g.connect(audioCtx.destination);
+      osc.start(now); osc.stop(now + 0.07);
+    } else if (type === 'reload') {
+      let osc = audioCtx.createOscillator();
+      let g = audioCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.setValueAtTime(520, now + 0.12);
+      g.gain.setValueAtTime(0.1, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(g); g.connect(audioCtx.destination);
+      osc.start(now); osc.stop(now + 0.22);
     }
-    let f = document.getElementById('favIcon');
-    let a = document.getElementById('appleIcon');
-    if (f) f.href = pngUrl;
-    if (a) a.href = pngUrl;
-  })();
+  }
 
-  drawVibChart();
-  requestAnimationFrame(renderLobby);
+  function addBoxEnv(w, h, d, x, y, z, color, isCollider = true, emissive = 0x000000) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const mat = new THREE.MeshLambertMaterial({ color: color, emissive: emissive });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    fps.scene.add(mesh);
+    if (isCollider) {
+      fps.colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+      fps.solidMeshes.push(mesh);
+    }
+    return mesh;
+  }
 
-  window.addEventListener('DOMContentLoaded', () => {
-    let u = localStorage.getItem('chongtrom_u');
-    let p = localStorage.getItem('chongtrom_p');
-    if (u && p) connectMqtt(u, p);
-    else document.getElementById('authModal').classList.remove('hidden');
-  });
-</script>
-</body>
-</html>
+  function buildNeighborhoodMap() {
+    // 1. Mặt đất tổng thể & Sân gạch nhà chính
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(140, 140),
+      new THREE.MeshLambertMaterial({ color: 0x2a312b })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    fps.scene.add(ground);
+
+    // Sân lát gạch màu xám sáng trước nhà (x: -10..10, z: -6..6)
+    const yard = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 12),
+      new THREE.MeshLambertMaterial({ color: 0x7c8594 })
+    );
+    yard.rotation.x = -Math.PI / 2;
+    yard.position.set(0, 0.02, 0);
+    fps.scene.add(yard);
+
+    // Vạch kẻ ô sân gạch kiểu Krunker
+    const gridHelper = new THREE.GridHelper(20, 10, 0x4b5563, 0x5c6675);
+    gridHelper.position.set(0, 0.03, 0);
+    fps.scene.add(gridHelper);
+
+    // Vỉa hè 2 bên đường
+    addBoxEnv(90, 0.2, 3, 0, 0.1, 7.5, 0x9ca3af, false);
+    addBoxEnv(90, 0.2, 3, 0, 0.1, 20.5, 0x9ca3af, false);
+
+    // Mặt đường nhựa khu phố (z: 9..19)
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(90, 10),
+      new THREE.MeshLambertMaterial({ color: 0x1e2229 })
+    );
+    road.rotation.x = -Math.PI / 2;
+    road.position.set(0, 0.03, 14);
+    fps.scene.add(road);
+
+    // Vạch kẻ tim đường nét đứt
+    for (let rx = -40; rx <= 40; rx += 6) {
+      addBoxEnv(3.2, 0.04, 0.28, rx, 0.05, 14, 0xfbbf24, false);
+    }
+
+    // 2. NGÔI NHÀ CHÍNH CỦA BẠN (z: -16..-6)
+    addBoxEnv(14, 7.5, 10, 0, 3.75, -11, 0xe2e8f0, true);      // Thân nhà sơn trắng xám
+    addBoxEnv(15, 0.7, 11.5, 0, 7.8, -11, 0x334155, false);   // Mái bằng hiện đại
+    addBoxEnv(14.2, 0.6, 1.8, 0, 3.8, -5.6, 0x475569, false); // Mái hiên tầng 1
+    // Cửa chính chống trộm + đèn báo động phía trên
+    addBoxEnv(2.4, 3.0, 0.3, 0, 1.5, -5.95, 0x5c3a21, false);
+    addBoxEnv(0.25, 0.25, 0.2, 0.85, 1.4, -5.75, 0xfbbf24, false); // Tay nắm cửa
+    const beaconMesh = addBoxEnv(0.9, 0.32, 0.3, 0, 3.25, -5.85, 0x22c55e, false, 0x16a34a);
+    fps.beaconMat = beaconMesh.material;
+    // Cửa sổ nhà chính phát sáng ấm
+    addBoxEnv(2.2, 1.6, 0.2, -4.2, 2.0, -5.95, 0xfef08a, false, 0xca8a04);
+    addBoxEnv(2.2, 1.6, 0.2,  4.2, 2.0, -5.95, 0xfef08a, false, 0xca8a04);
+    addBoxEnv(2.4, 1.8, 0.2, -3.8, 5.6, -5.95, 0xbae6fd, false, 0x0284c7);
+    addBoxEnv(2.4, 1.8, 0.2,  3.8, 5.6, -5.95, 0xbae6fd, false, 0x0284c7);
+
+    // 3. TƯỜNG RÀO SÂN NHÀ (chừa cổng rộng ở giữa x: -2.6..2.6 để chạy ra phố)
+    addBoxEnv(7.4, 2.2, 0.5, -6.3, 1.1, 6, 0x64748b, true); // Rào trước trái
+    addBoxEnv(7.4, 2.2, 0.5,  6.3, 1.1, 6, 0x64748b, true); // Rào trước phải
+    addBoxEnv(0.7, 2.8, 0.7, -2.6, 1.4, 6, 0xf8fafc, true); // Trụ cổng trái
+    addBoxEnv(0.7, 2.8, 0.7,  2.6, 1.4, 6, 0xf8fafc, true); // Trụ cổng phải
+    addBoxEnv(0.5, 2.2, 12.2, -10, 1.1, 0, 0x64748b, true); // Rào trái
+    addBoxEnv(0.5, 2.2, 12.2,  10, 1.1, 0, 0x64748b, true); // Rào phải
+
+    // Vật che chắn trong sân (thùng gỗ & bồn cây kiểu Krunker để núp bắn)
+    addBoxEnv(1.5, 1.3, 1.5, -5.2, 0.65, 1.2, 0x92400e, true);
+    addBoxEnv(1.3, 1.1, 1.3,  5.5, 0.55, 2.0, 0x78350f, true);
+    addBoxEnv(1.6, 0.8, 1.6, -7.8, 0.4, -3.5, 0x475569, true);
+    addBoxEnv(1.0, 1.8, 1.0, -7.8, 1.7, -3.5, 0x15803d, false);
+
+    // 4. DÃY NHÀ ỐNG KHU PHỐ XUNG QUANH
+    const houses = [
+      // Cùng dãy (bên trái & phải nhà bạn)
+      { x: -18, z: -8, w: 10, h: 10, d: 12, col: 0xd6d3d1, roof: 0x991b1b },
+      { x: -30, z: -8, w: 11, h: 8,  d: 12, col: 0xfde68a, roof: 0x334155 },
+      { x:  18, z: -8, w: 10, h: 11, d: 12, col: 0xcbd5e1, roof: 0x1e3a8a },
+      { x:  30, z: -8, w: 11, h: 8.5,d: 12, col: 0xfecaca, roof: 0x3f3f46 },
+      // Đối diện bên kia đường (z = 28)
+      { x: -26, z: 28, w: 11, h: 10, d: 11, col: 0xbfdbfe, roof: 0x1e293b },
+      { x: -13, z: 28, w: 10, h: 12, d: 11, col: 0xe5e7eb, roof: 0x7c2d12 },
+      { x:   0, z: 28, w: 11, h: 9,  d: 11, col: 0xfef3c7, roof: 0x334155 },
+      { x:  13, z: 28, w: 10, h: 11, d: 11, col: 0xd1fae5, roof: 0x1e293b },
+      { x:  26, z: 28, w: 11, h: 9.5,d: 11, col: 0xf3e8ff, roof: 0x475569 }
+    ];
+    houses.forEach(h => {
+      addBoxEnv(h.w, h.h, h.d, h.x, h.h / 2, h.z, h.col, true);
+      addBoxEnv(h.w + 0.6, 0.7, h.d + 0.6, h.x, h.h + 0.35, h.z, h.roof, false);
+      // Thêm cửa sổ phát sáng hướng ra mặt đường
+      let faceZ = (h.z < 14) ? (h.z + h.d / 2 + 0.08) : (h.z - h.d / 2 - 0.08);
+      for (let fy = 3; fy < h.h - 1.5; fy += 3.2) {
+        addBoxEnv(2.0, 1.5, 0.12, h.x - 2.3, fy, faceZ, 0xfef08a, false, 0xa16207);
+        addBoxEnv(2.0, 1.5, 0.12, h.x + 2.3, fy, faceZ, 0xbae6fd, false, 0x0369a1);
+      }
+    });
+
+    // 5. ĐÈN ĐƯỜNG & CÂY XANH VỈA HÈ
+    for (let sx = -30; sx <= 30; sx += 15) {
+      addBoxEnv(0.28, 6.2, 0.28, sx, 3.1, 8.2, 0x334155, true);
+      addBoxEnv(1.4, 0.2, 0.25, sx, 6.1, 8.8, 0x334155, false);
+      addBoxEnv(0.55, 0.2, 0.4, sx, 5.95, 9.3, 0xfef08a, false, 0xfacc15);
+
+      // Cây xanh bên kia đường
+      addBoxEnv(0.5, 2.2, 0.5, sx + 7, 1.1, 20.5, 0x713f12, true);
+      addBoxEnv(2.4, 2.4, 2.4, sx + 7, 3.2, 20.5, 0x166534, false);
+    }
+
+    // Xe máy / thùng hàng đậu ven đường tạo góc bắn chiến thuật
+    addBoxEnv(2.2, 1.2, 4.4, -14, 0.6, 10.6, 0x1d4ed8, true); // Ô tô đậu lề đường
+    addBoxEnv(2.0, 0.85, 2.2, -14, 1.55, 10.4, 0x93c5fd, false);
+    addBoxEnv(2.2, 1.2, 4.4,  18, 0.6, 17.4, 0xb91c1c, true);
+    addBoxEnv(2.0, 0.85, 2.2,  18, 1.55, 17.4, 0xfca5a5, false);
+  }
+
+  function buildFirstPersonGun() {
+    const gun = new THREE.Group();
+    const darkMat  = new THREE.MeshLambertMaterial({ color: 0x181b22 });
+    const metalMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+    const glowMat  = new THREE.MeshLambertMaterial({ color: 0x38bdf8, emissive: 0x0284c7 });
+
+    // Thân súng khối vuông phong cách Krunker
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.55), darkMat);
+    gun.add(body);
+
+    const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.38), metalMat);
+    barrel.position.set(0, 0.02, -0.38);
+    gun.add(barrel);
+
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.36), metalMat);
+    rail.position.set(0, 0.085, -0.04);
+    gun.add(rail);
+
+    const sight = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.06), glowMat);
+    sight.position.set(0, 0.11, -0.1);
+    gun.add(sight);
+
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.10), darkMat);
+    mag.position.set(0, -0.14, -0.05);
+    mag.rotation.x = 0.2;
+    gun.add(mag);
+
+    // Tia lửa đầu nòng khi bắn
+    const flash = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.18, 0.18),
+      new THREE.MeshBasicMaterial({ color: 0xfde047 })
+    );
+    flash.position.set(0, 0.02, -0.62);
+    flash.visible = false;
+    gun.add(flash);
+    fps.muzzleFlash = flash;
+
+    gun.position.set(0.28, -0.24, -0.48);
+    fps.camera.add(gun);
+    fps.gunGroup = gun;
+  }
+
+  function buildIntruder3D() {
+    const grp = new THREE.Group();
+    fps.intruderParts = [];
+
+    const suitMat   = new THREE.MeshLambertMaterial({ color: 0x171920 });
+    const stripeMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+    const skinMat   = new THREE.MeshLambertMaterial({ color: 0xd4a373 });
+    const eyeMat    = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const barMat    = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+
+    function makePart(w, h, d, x, y, z, mat, hitZone) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat.clone());
+      m.position.set(x, y, z);
+      m.userData.hitZone = hitZone;
+      m.userData.origColor = m.material.color.getHex();
+      grp.add(m);
+      fps.intruderParts.push(m);
+      return m;
+    }
+
+    // Chân trái/phải
+    grp.userData.legL = makePart(0.32, 0.85, 0.34, -0.22, 0.425, 0, suitMat, 'body');
+    grp.userData.legR = makePart(0.32, 0.85, 0.34,  0.22, 0.425, 0, suitMat, 'body');
+    // Thân áo sọc trắng đen tên trộm
+    makePart(0.84, 0.92, 0.44, 0, 1.31, 0, suitMat, 'body');
+    makePart(0.86, 0.15, 0.46, 0, 1.48, 0, stripeMat, 'body');
+    makePart(0.86, 0.15, 0.46, 0, 1.20, 0, stripeMat, 'body');
+    // Tay trái/phải + Xà beng
+    grp.userData.armL = makePart(0.26, 0.82, 0.28, -0.57, 1.32, 0, suitMat, 'body');
+    grp.userData.armR = makePart(0.26, 0.82, 0.28,  0.57, 1.32, 0.1, suitMat, 'body');
+    makePart(0.08, 0.08, 0.72, 0.57, 1.05, 0.42, barMat, 'body');
+    // Đầu + Mũ len trộm + Mắt vàng
+    makePart(0.58, 0.58, 0.56, 0, 2.08, 0, skinMat, 'head');
+    makePart(0.62, 0.24, 0.60, 0, 2.34, 0, suitMat, 'head');
+    makePart(0.60, 0.20, 0.58, 0, 2.12, 0.02, suitMat, 'head'); // Mặt nạ che mắt
+    makePart(0.12, 0.07, 0.06, -0.14, 2.12, 0.31, eyeMat, 'head');
+    makePart(0.12, 0.07, 0.06,  0.14, 2.12, 0.31, eyeMat, 'head');
+
+    fps.scene.add(grp);
+    fps.intruder = grp;
+    spawnIntruder();
+  }
+
+  function spawnIntruder() {
+    fps.intruderHp = 100;
+    fps.intruderDead = false;
+    fps.intruderWaypoint = 0;
+    fps.intruder.visible = true;
+    fps.intruder.rotation.x = 0;
+
+    // Xuất hiện ngẫu nhiên từ hai đầu con phố
+    const fromLeft = Math.random() < 0.5;
+    fps.intruder.position.set(fromLeft ? -26 : 26, 0, 12 + Math.random() * 4);
+    document.getElementById('fpsEnemyHp').style.width = '100%';
+    document.getElementById('fpsEnemyStatus').innerText = 'KẺ ĐỘT NHẬP ĐANG CHẠY TỪ NGOÀI PHỐ VÀO!';
+  }
+
+  function spawnBlockParticles(pos, color, count) {
+    const geo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+    const mat = new THREE.MeshBasicMaterial({ color: color });
+    for (let i = 0; i < count; i++) {
+      const p = new THREE.Mesh(geo, mat);
+      p.position.copy(pos);
+      fps.scene.add(p);
+      fps.particles.push({
+        mesh: p,
+        vx: (Math.random() - 0.5) * 8,
+        vy: Math.random() * 6 + 2,
+        vz: (Math.random() - 0.5) * 8,
+        life: 0.55 + Math.random() * 0.35
+      });
+    }
+  }
+
+  function addBulletTracer(startPos, endPos) {
+    const geom = new THREE.BufferGeometry().setFromPoints([startPos, endPos]);
+    const mat = new THREE.LineBasicMaterial({ color: 0xfde047 });
+    const line = new THREE.Line(geom, mat);
+    fps.scene.add(line);
+    fps.tracers.push({ line: line, life: 0.07 });
+  }
+
+  function showFpsFeed(text, color) {
+    const el = document.getElementById('fpsKillFeed');
+    el.innerText = text;
+    el.style.color = color || '#fbbf24';
+    el.classList.add('show');
+    clearTimeout(fps.killFeedTimeout);
+    fps.killFeedTimeout = setTimeout(() => el.classList.remove('show'), 1100);
+  }
+
+  function triggerReload() {
+    if (fps.reloading || fps.ammo === fps.maxAmmo) return;
+    fps.reloading = true;
+    playFpsSound('reload');
+    document.getElementById('fpsWeaponState').innerText = 'ĐANG NẠP ĐẠN...';
+    document.getElementById('fpsWeaponState').style.color = '#fbbf24';
+    setTimeout(() => {
+      fps.ammo = fps.maxAmmo;
+      fps.reloading = false;
+      document.getElementById('fpsAmmo').innerHTML = fps.ammo + ' <span>/ ∞</span>';
+      document.getElementById('fpsWeaponState').innerText = 'SÚNG BẢO VỆ SẴN SÀNG';
+      document.getElementById('fpsWeaponState').style.color = '#38bdf8';
+    }, 900);
+  }
+
+  function fireFpsGun() {
+    const now = performance.now();
+    if (fps.reloading || now - fps.lastShot < 140) return;
+    if (fps.ammo <= 0) { triggerReload(); return; }
+
+    fps.lastShot = now;
+    fps.ammo--;
+    document.getElementById('fpsAmmo').innerHTML = fps.ammo + ' <span>/ ∞</span>';
+
+    playFpsSound('shoot');
+    fps.gunRecoil = 0.14;
+    fps.muzzleFlash.visible = true;
+    setTimeout(() => { if (fps.muzzleFlash) fps.muzzleFlash.visible = false; }, 45);
+
+    // Raycast từ chính giữa tâm ngắm
+    fps.raycaster.setFromCamera(new THREE.Vector2(0, 0), fps.camera);
+    const wallHits = fps.raycaster.intersectObjects(fps.solidMeshes, false);
+    const wallDist = wallHits.length > 0 ? wallHits[0].distance : 120;
+
+    let endPoint = new THREE.Vector3();
+    fps.raycaster.ray.at(Math.min(wallDist, 80), endPoint);
+
+    if (!fps.intruderDead) {
+      const enemyHits = fps.raycaster.intersectObjects(fps.intruderParts, false);
+      if (enemyHits.length > 0 && enemyHits[0].distance < wallDist) {
+        const hit = enemyHits[0];
+        endPoint.copy(hit.point);
+        const isHead = (hit.object.userData.hitZone === 'head');
+        const dmg = isHead ? 50 : 25;
+
+        fps.intruderHp = Math.max(0, fps.intruderHp - dmg);
+        fps.intruderHitFlash = 0.12;
+        document.getElementById('fpsEnemyHp').style.width = fps.intruderHp + '%';
+
+        // Hiện Hitmarker
+        const hm = document.getElementById('fpsHitmarker');
+        hm.className = 'hitmarker show' + (isHead ? ' headshot' : '');
+        clearTimeout(fps.hitmarkerTimeout);
+        fps.hitmarkerTimeout = setTimeout(() => hm.classList.remove('show'), 140);
+
+        playFpsSound(isHead ? 'headshot' : 'hit');
+        spawnBlockParticles(hit.point, isHead ? 0xef4444 : 0xfbbf24, isHead ? 10 : 6);
+
+        if (fps.intruderHp <= 0) {
+          fps.intruderDead = true;
+          fps.respawnTimer = 2.0;
+          fps.score++;
+          fps.wave++;
+          document.getElementById('fpsScore').innerText = 'HẠ GỤC: ' + fps.score;
+          document.getElementById('fpsWave').innerText = 'ĐỢT ĐỘT NHẬP #' + fps.wave;
+          document.getElementById('fpsEnemyStatus').innerText = 'ĐÃ HẠ GỤC KẺ ĐỘT NHẬP!';
+          spawnBlockParticles(fps.intruder.position.clone().add(new THREE.Vector3(0, 1.3, 0)), 0xef4444, 20);
+          fps.intruder.visible = false;
+          showFpsFeed(isHead ? 'HEADSHOT! HẠ GỤC KẺ ĐỘT NHẬP!' : 'ĐÃ KHỐNG CHẾ KẺ ĐỘT NHẬP!', isHead ? '#ef4444' : '#22c55e');
+        } else if (isHead) {
+          showFpsFeed('HEADSHOT! -50 HP', '#fbbf24');
+        }
+      } else if (wallHits.length > 0) {
+        spawnBlockParticles(wallHits[0].point, 0xd1d5db, 4);
+      }
+    } else if (wallHits.length > 0) {
+      spawnBlockParticles(wallHits[0].point, 0xd1d5db, 4);
+    }
+
+    // Vẽ tia đạn từ đầu nòng súng tới điểm trúng
+    const muzzleWorld = new THREE.Vector3();
+    fps.muzzleFlash.getWorldPosition(muzzleWorld);
+    addBulletTracer(muzzleWorld, endPoint);
+
+    if (fps.ammo === 0) triggerReload();
+  }
+
+  function checkPlayerCollision(nx, nz) {
+    const r = 0.45;
+    if (nx < -36 || nx > 36 || nz < -20 || nz > 21.5) return true;
+    for (let i = 0; i < fps.colliders.length; i++) {
+      const b = fps.colliders[i];
+      if (nx + r > b.minX && nx - r < b.maxX && nz + r > b.minZ && nz - r < b.maxZ) return true;
+    }
+    return false;
+  }
+
+  function initFpsEngine() {
+    if (fps.inited) return;
+    fps.inited = true;
+
+    const container = document.getElementById('fpsContainer');
+    fps.scene = new THREE.Scene();
+    fps.scene.background = new THREE.Color(0x0f172a);
+    fps.scene.fog = new THREE.Fog(0x0f172a, 24, 85);
+
+    fps.camera
