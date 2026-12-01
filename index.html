@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Giám Sát Chống Trộm IoT</title>
+  
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230284c7'/><text x='50' y='68' font-size='55' text-anchor='middle' fill='white'>🛡️</text></svg>">
+  <link rel="manifest" href="data:application/manifest+json,{
+    %22name%22:%22Hệ Thống Chống Trộm IoT%22,
+    %22short_name%22:%22Chống Trộm%22,
+    %22start_url%22:%22.%22,
+    %22display%22:%22standalone%22,
+    %22background_color%22:%22%230f172a%22,
+    %22theme_color%22:%22%230284c7%22
+  }">
+
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --text: #f8fafc;
+      --muted: #94a3b8; --danger: #ef4444; --success: #22c55e;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body {
+      margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+      display: flex; flex-direction: column; align-items: center; min-height: 100vh;
+    }
+    .container { width: 100%; max-width: 440px; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .header h1 { font-size: 1.15rem; margin: 0; }
+    .header-actions { display: flex; gap: 8px; align-items: center; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; background: #334155; color: var(--muted); }
+    .badge.online { background: rgba(34, 197, 94, 0.2); color: var(--success); }
+    .badge.alarm { background: rgba(239, 68, 68, 0.25); color: var(--danger); animation: pulse 1s infinite; }
+    .btn-logout { background: #334155; color: var(--muted); padding: 4px 8px; font-size: 0.75rem; border-radius: 8px; }
+
+    /* Khung LCD 1602 khóa cứng 2 dòng */
+    .lcd-bezel {
+      background: #020617; padding: 14px; border-radius: 14px;
+      border: 2px solid #334155; margin-bottom: 18px; box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+    }
+    .lcd-screen {
+      background: #1d4ed8; border-radius: 8px; padding: 10px 14px;
+      box-shadow: inset 0 0 12px rgba(0,0,0,0.6); transition: background 0.3s;
+    }
+    .lcd-screen.danger-mode { background: #b91c1c; }
+    .lcd-row {
+      font-family: 'Courier New', Courier, monospace; font-size: 1.15rem; font-weight: 700;
+      letter-spacing: 2px; color: #ffffff; text-shadow: 0 0 4px rgba(255,255,255,0.5);
+      height: 28px; line-height: 28px; white-space: pre; overflow: hidden;
+    }
+
+    .card { background: var(--card); border-radius: 14px; padding: 16px; margin-bottom: 14px; border: 1px solid #334155; }
+    .card-title { font-size: 0.85rem; color: var(--muted); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    button {
+      border: none; border-radius: 10px; padding: 14px 10px; font-size: 0.95rem;
+      font-weight: 600; color: white; cursor: pointer; transition: transform 0.1s;
+    }
+    button:active { transform: scale(0.97); }
+    .btn-arm { background: #0284c7; }
+    .btn-disarm { background: #16a34a; }
+    .btn-shock { background: #dc2626; }
+    .btn-reset { background: #475569; }
+    .log-box { font-family: monospace; font-size: 0.8rem; color: var(--muted); max-height: 120px; overflow-y: auto; line-height: 1.5; }
+
+    /* Hộp thoại đăng nhập cục bộ */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.92);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    }
+    .modal-box {
+      background: var(--card); border: 1px solid #334155; border-radius: 16px;
+      padding: 20px; width: 100%; max-width: 360px;
+    }
+    .modal-box h2 { margin: 0 0 8px 0; font-size: 1.1rem; }
+    .modal-box p { margin: 0 0 16px 0; font-size: 0.85rem; color: var(--muted); }
+    .input-group { margin-bottom: 12px; }
+    .input-group label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+    .input-group input {
+      width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569;
+      background: #0f172a; color: white; font-size: 0.95rem; outline: none;
+    }
+    .btn-login { width: 100%; background: #0284c7; margin-top: 6px; }
+    .hidden { display: none !important; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+  </style>
+</head>
+<body>
+  <!-- Khung đăng nhập chỉ hiện khi thiết bị chưa lưu tài khoản -->
+  <div id="login-modal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <h2>🔐 Xác Thực Thiết Bị</h2>
+      <p>Nhập tài khoản MQTT Broker của bạn. Thông tin chỉ lưu nội bộ trên trình duyệt thiết bị này.</p>
+      <div class="input-group">
+        <label>Username</label>
+        <input type="text" id="inp-user" placeholder="Nhập Username" autocomplete="username">
+      </div>
+      <div class="input-group">
+        <label>Password</label>
+        <input type="password" id="inp-pass" placeholder="Nhập Password" autocomplete="current-password">
+      </div>
+      <button class="btn-login" onclick="saveAndConnect()">Lưu & Kết Nối</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="header">
+      <h1>🛡️ An Ninh Thông Minh</h1>
+      <div class="header-actions">
+        <span id="conn-status" class="badge">Chờ đăng nhập</span>
+        <button class="btn-logout" onclick="logout()" title="Đổi tài khoản">Đổi TK</button>
+      </div>
+    </div>
+
+    <div class="lcd-bezel">
+      <div id="lcd-box" class="lcd-screen">
+        <div id="lcd-line1" class="lcd-row">CHUA KET NOI    </div>
+        <div id="lcd-line2" class="lcd-row">VUI LONG DANG NHAP</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Chế độ bảo vệ</div>
+      <div class="grid-2">
+        <button class="btn-arm" onclick="sendCmd('ARM')">🔒 Bật Vắng Nhà</button>
+        <button class="btn-disarm" onclick="sendCmd('DISARM')">🔓 Tắt Báo Động</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Can thiệp khẩn cấp</div>
+      <div class="grid-2">
+        <button class="btn-shock" onclick="sendCmd('HIGH_ON')">⚡ Kích Hoạt Relay</button>
+        <button class="btn-reset" onclick="sendCmd('RESET')">🔄 Đặt Lại Hệ Thống</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Nhật ký thời gian thực</div>
+      <div id="log" class="log-box"></div>
+    </div>
+  </div>
+
+  <script>
+    const BROKER_URL  = 'wss://n1241a16.ala.asia-southeast1.emqxsl.com:8084/mqtt';
+    const TOPIC_STATE = 'chongtrom/state';
+    const TOPIC_CMD   = 'chongtrom/cmd';
+
+    let client = null;
+    const statusEl = document.getElementById('conn-status');
+    const lcdBox   = document.getElementById('lcd-box');
+    const line1El  = document.getElementById('lcd-line1');
+    const line2El  = document.getElementById('lcd-line2');
+    const logEl    = document.getElementById('log');
+    const modalEl  = document.getElementById('login-modal');
+
+    function addLog(text) {
+      const time = new Date().toLocaleTimeString('vi-VN');
+      logEl.innerHTML = `[${time}] ${text}<br>` + logEl.innerHTML;
+    }
+
+    function updateLCD(rawText) {
+      const clean = rawText.replace(/\r/g, '');
+      let l1 = '', l2 = '';
+
+      if (clean.includes('\n')) {
+        const parts = clean.split('\n');
+        l1 = parts[0] || '';
+        l2 = parts[1] || '';
+      } else if (clean.length > 16) {
+        l1 = clean.substring(0, 16);
+        l2 = clean.substring(16, 32);
+      } else {
+        const upper = clean.toUpperCase();
+        if (upper.includes('HIGH ON') || upper.includes('ALARM')) {
+          l1 = '!! CANH BAO !!';
+          l2 = clean;
+        } else {
+          l1 = clean;
+          l2 = ' ';
+        }
+      }
+
+      line1El.textContent = l1.padEnd(16, ' ').substring(0, 16);
+      line2El.textContent = l2.padEnd(16, ' ').substring(0, 16);
+
+      const fullUpper = (l1 + ' ' + l2).toUpperCase();
+      if (fullUpper.includes('HIGH ON') || fullUpper.includes('ALARM') || fullUpper.includes('CANH BAO')) {
+        lcdBox.classList.add('danger-mode');
+        statusEl.className = 'badge alarm';
+        statusEl.textContent = 'BÁO ĐỘNG ĐỎ';
+      } else {
+        lcdBox.classList.remove('danger-mode');
+        statusEl.className = 'badge online';
+        statusEl.textContent = 'Đã kết nối';
+      }
+    }
+
+    function connectBroker(username, password) {
+      if (client) client.end(true);
+      statusEl.className = 'badge';
+      statusEl.textContent = 'Đang kết nối...';
+
+      client = mqtt.connect(BROKER_URL, {
+        username: username,
+        password: password,
+        clientId: 'WebClient_' + Math.random().toString(16).substr(2, 6),
+        clean: true,
+        reconnectPeriod: 3000
+      });
+
+      client.on('connect', () => {
+        modalEl.classList.add('hidden');
+        statusEl.className = 'badge online';
+        statusEl.textContent = 'Đã kết nối';
+        addLog('Kết nối thành công tới Broker');
+        client.subscribe(TOPIC_STATE);
+      });
+
+      client.on('error', (err) => {
+        statusEl.className = 'badge alarm';
+        statusEl.textContent = 'Sai TK / Lỗi';
+        addLog('Lỗi xác thực: Kiểm tra lại Username/Password');
+        modalEl.classList.remove('hidden');
+      });
+
+      client.on('message', (topic, message) => {
+        if (topic === TOPIC_STATE) {
+          const msgStr = message.toString();
+          updateLCD(msgStr);
+          addLog('STM32: ' + msgStr.replace('\n', ' | '));
+        }
+      });
+
+      client.on('offline', () => {
+        statusEl.className = 'badge';
+        statusEl.textContent = 'Mất kết nối';
+      });
+    }
+
+    function saveAndConnect() {
+      const u = document.getElementById('inp-user').value.trim();
+      const p = document.getElementById('inp-pass').value.trim();
+      if (!u || !p) return alert('Vui lòng nhập đủ Username và Password!');
+      localStorage.setItem('mqtt_user', u);
+      localStorage.setItem('mqtt_pass', p);
+      connectBroker(u, p);
+    }
+
+    function logout() {
+      localStorage.removeItem('mqtt_user');
+      localStorage.removeItem('mqtt_pass');
+      if (client) client.end(true);
+      modalEl.classList.remove('hidden');
+    }
+
+    function sendCmd(cmd) {
+      if (!client || !client.connected) return alert('Chưa kết nối tới Broker!');
+      client.publish(TOPIC_CMD, cmd);
+      addLog('Gửi lệnh: ' + cmd);
+    }
+
+    // Tự động kiểm tra thông tin đã lưu trên máy khi mở trang
+    window.addEventListener('DOMContentLoaded', () => {
+      const savedUser = localStorage.getItem('mqtt_user');
+      const savedPass = localStorage.getItem('mqtt_pass');
+      if (savedUser && savedPass) {
+        connectBroker(savedUser, savedPass);
+      } else {
+        modalEl.classList.remove('hidden');
+      }
+    });
+  </script>
+</body>
+</html>
